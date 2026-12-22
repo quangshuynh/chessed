@@ -462,6 +462,10 @@ describe("before a session", () => {
 
   it("explains a game that is not there", async () => {
     open(createLibrary(), "missing", { side: "white" });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/not found/);
+    expect(
+      within(await screen.findByRole("alert")).getByRole("heading", {
+        name: "Game not found",
+      }),
+    ).toBeTruthy();
   });
 });

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { plural } from "@/components/format";
-import { PageMessage, UnreachableLibrary } from "@/components/page-message";
+import { PageWait, UnreachableLibrary } from "@/components/page-message";
 import { getGameLibrary } from "@/lib/library/browser-library";
 import type {
   GameLibrary,
@@ -39,7 +39,7 @@ export function LibraryPage({ library: provided }: { library?: GameLibrary }) {
   const library = useBrowserLibrary(provided, getGameLibrary);
   const state = useLibraryListing(library);
   if (!library || state.status === "loading") {
-    return <PageMessage>Opening your library…</PageMessage>;
+    return <PageWait>Opening your library…</PageWait>;
   }
   if (state.status === "failed" || isOutOfReach(state.listing)) {
     return <UnreachableLibrary />;

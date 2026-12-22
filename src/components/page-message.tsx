@@ -2,34 +2,41 @@ import type { ReactNode } from "react";
 
 import styles from "./page-message.module.css";
 
-/** Another tab may hold the storage, so nothing says the games are gone. */
-export function UnreachableLibrary() {
+/** Stands in for a page while what it shows is being fetched. */
+export function PageWait({ children }: { children: ReactNode }) {
   return (
-    <PageMessage tone="problem">
-      Your saved games cannot be reached right now. Close other Chessed tabs and
-      reload this page.
-    </PageMessage>
+    <main className={styles.page} data-waiting="">
+      <p role="status">{children}</p>
+    </main>
   );
 }
 
-/** A page that has nothing to show yet, or nothing to show at all. */
+/** A page with nothing to show: what happened, and where to go from here. */
 export function PageMessage({
-  tone = "waiting",
+  title,
   children,
   actions,
 }: {
-  tone?: "waiting" | "missing" | "problem";
-  children: ReactNode;
+  title: string;
+  children?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <main className={styles.message} data-tone={tone}>
-      {tone === "missing" ? (
-        <h1>{children}</h1>
-      ) : (
-        <p role={tone === "waiting" ? "status" : "alert"}>{children}</p>
-      )}
-      {actions && <div>{actions}</div>}
+    <main className={styles.page}>
+      <div role="alert">
+        <h1>{title}</h1>
+        {children && <p>{children}</p>}
+      </div>
+      {actions && <div className={styles.actions}>{actions}</div>}
     </main>
+  );
+}
+
+/** Another tab may hold the storage, so nothing says the games are gone. */
+export function UnreachableLibrary() {
+  return (
+    <PageMessage title="Your saved games cannot be reached">
+      Close other Chessed tabs and reload this page.
+    </PageMessage>
   );
 }

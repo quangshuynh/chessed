@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { plural } from "@/components/format";
 import { PracticeLink } from "@/components/practice/practice-link";
@@ -83,13 +83,14 @@ function PlayerReport({
   offer: PracticeOffer[PlayerColor];
   onSelect: (ply: number) => void;
 }) {
+  const headingId = useId();
   const { name } = game[side];
   const accuracy = formatAccuracy(review.accuracy[side].value);
   return (
-    <section className={styles.player} aria-label={`${name}, ${side}`}>
-      <h4>
-        {name}
-        {name !== COLOR_NAMES[side] && <span> played {COLOR_NAMES[side]}</span>}
+    <section className={styles.player} aria-labelledby={headingId}>
+      <h4 id={headingId}>
+        {name}{" "}
+        {name !== COLOR_NAMES[side] && <span>played {COLOR_NAMES[side]}</span>}
       </h4>
       <p>
         {accuracy ? `${accuracy} accuracy. ` : ""}

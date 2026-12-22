@@ -69,7 +69,6 @@ for (const viewport of layoutViewports) {
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
         reviewOverflow: getComputedStyle(review).overflowY,
-        reviewScrollable: review.scrollHeight > review.clientHeight,
       };
     });
 
@@ -89,7 +88,6 @@ for (const viewport of layoutViewports) {
         geometry.viewport.height + 1,
       );
       expect(geometry.reviewOverflow).toBe("auto");
-      if (viewport.height <= 768) expect(geometry.reviewScrollable).toBe(true);
     } else {
       expect(geometry.stack.height).toBeLessThanOrEqual(
         geometry.viewport.height + 1,

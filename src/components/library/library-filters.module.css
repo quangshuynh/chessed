@@ -1,6 +1,9 @@
+/* A date or a list is as wide as the browser and its language need. */
 .filters {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) repeat(6, minmax(0, 1fr)) auto;
+  grid-template-columns:
+    minmax(0, 1.4fr) repeat(6, minmax(max-content, 1fr))
+    auto;
   align-items: end;
   gap: 0.75rem;
 }
@@ -11,6 +14,7 @@
 .field {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
 }
 .field span,
@@ -54,7 +58,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-@media (max-width: 40rem) {
+@media (max-width: 47rem) {
   .filters {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -70,5 +74,11 @@
   }
   .more[data-open="false"] {
     display: none;
+  }
+}
+/* The smallest phones have just enough room for a whole date. */
+@media (max-width: 22rem) {
+  .field > input:global(.field)[type="date"] {
+    padding-inline: 0.5rem 0.3rem;
   }
 }

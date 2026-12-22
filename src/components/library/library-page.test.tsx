@@ -398,8 +398,11 @@ describe("library page", () => {
   it("does not claim the library is empty when it is out of reach", async () => {
     const library = createLibrary(brokenStorage());
     await open(library);
-    expect(screen.getByRole("alert").textContent).toMatch(/cannot be reached/);
-    expect(screen.queryByRole("heading")).toBeNull();
+    expect(
+      within(screen.getByRole("alert")).getByRole("heading", { level: 1 })
+        .textContent,
+    ).toMatch(/cannot be reached/);
+    expect(screen.queryByText("No games yet")).toBeNull();
 
     // A game opened meanwhile is listed, next to a word about the others.
     cleanup();

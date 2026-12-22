@@ -3,8 +3,7 @@ import { ORDINARY_CLASSIFICATION_THRESHOLDS } from "@/lib/review/classification"
 import { formatGraphPositionLabel } from "@/lib/review/evaluation-graph";
 import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import {
-  deriveExplanationEvidence,
-  selectPrimaryExplanation,
+  explanationReason,
   toPositionState,
   type ExplanationReason,
 } from "@/lib/review/move-explanation";
@@ -157,8 +156,7 @@ const THEMES: Partial<Record<ExplanationReason, MistakeTheme>> = {
 
 /** The one thing the evidence supports saying about a flagged move. */
 export function mistakeTheme(move: ReviewMove): MistakeTheme {
-  const reason = selectPrimaryExplanation(deriveExplanationEvidence(move));
-  return THEMES[reason] ?? "gave-ground";
+  return THEMES[explanationReason(move)] ?? "gave-ground";
 }
 
 /** Counts moves by theme, most common first and otherwise in game order. */

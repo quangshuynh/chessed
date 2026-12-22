@@ -852,6 +852,11 @@ function buildEvidence(
   return evidence;
 }
 
+/** Why a move is explained the way it is, without wording any of it. */
+export function explanationReason(move: ReviewMove): ExplanationReason {
+  return selectPrimaryExplanation(deriveFactsWithoutLine(move));
+}
+
 /**
  * Explain one reviewed move. Pure, engine-free, and stable: the same review
  * evidence always yields the same reason, summary, and details.

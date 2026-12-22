@@ -262,17 +262,15 @@ export function PracticeSitting({
     <main className={workspace.page}>
       <div className={workspace.layout}>
         <header className={workspace.header}>
-          <div>
-            <h1>{title}</h1>
-            <p>
-              <Link
-                href={`/review/${encodeURIComponent(game.id)}`}
-                className="text-link"
-              >
-                Back to the review
-              </Link>
-            </p>
-          </div>
+          <h1>{title}</h1>
+          <p>
+            <Link
+              href={`/review/${encodeURIComponent(game.id)}`}
+              className="text-link"
+            >
+              Back to the review
+            </Link>
+          </p>
         </header>
         <section
           ref={boardRef}

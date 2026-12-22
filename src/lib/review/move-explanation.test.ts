@@ -16,6 +16,7 @@ import {
   derivePlayedMoveMaterial,
   deriveExplanationEvidence,
   explainMove,
+  explanationReason,
   explainReviewMoves,
   EXPLANATION_MAXIMUM_DETAILS,
   EXPLANATION_PRINCIPAL_VARIATION_PLIES,
@@ -123,7 +124,10 @@ function explainPly(
   const { review } = reviewFor(pgn, positions);
   const move = review.moves[ply - 1];
   expect(move?.ply).toBe(ply);
-  return explainMove(move as ReviewMove);
+  const explanation = explainMove(move as ReviewMove);
+  // Asking for the reason alone must never lead to another one.
+  expect(explanationReason(move as ReviewMove)).toBe(explanation.reason);
+  return explanation;
 }
 
 const OPENING = `[Event "Fixture"]

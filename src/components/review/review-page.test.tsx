@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -244,6 +245,31 @@ describe("review-page analysis workflow", () => {
     expect(screen.queryByText("3 scored")).toBeNull();
   });
 
+  it("puts into words what stands beside each player", async () => {
+    renderPage({
+      reviewRunner: vi.fn().mockResolvedValue(fakeReview(distinctAccuracy)),
+    });
+    await loaded();
+    const player = (name: string) =>
+      within(screen.getByRole("group", { name }));
+    expect(
+      player("Bottom player").getByText(
+        "White player Chessed Accuracy not analyzed",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Game" }));
+    expect(
+      await player("Bottom player").findByText(
+        "White player Chessed Accuracy 91.2%. 3 scored",
+      ),
+    ).toBeTruthy();
+    expect(
+      player("Top player").getByText(
+        "Black player Chessed Accuracy 73.4%. 1 scored · 1 unavailable",
+      ),
+    ).toBeTruthy();
+  });
+
   it.each([
     ["white", "black", "73.4%", "white", "91.2%"],
     ["black", "white", "91.2%", "black", "73.4%"],
@@ -348,7 +374,7 @@ describe("review-page analysis workflow", () => {
     ).toContain("Bob");
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
-    ).toEqual(["", "White", "Black"]);
+    ).toEqual(["Move", "White", "Black"]);
   });
 
   it("resets a manual flip to each newly selected game's reviewed-player perspective", async () => {
@@ -517,8 +543,11 @@ describe("review-page analysis workflow", () => {
         sessionReader={() => undefined}
       />,
     );
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(/Review session not found/)).toBeTruthy();
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Game not found",
+    );
+    expect(alert.getByText(/opened in another browser/)).toBeTruthy();
   });
 
   it("does not call a game missing when saved games cannot be reached", async () => {
@@ -529,10 +558,11 @@ describe("review-page analysis workflow", () => {
         sessionReader={() => undefined}
       />,
     );
-    expect((await screen.findByRole("alert")).textContent).toMatch(
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByRole("heading", { level: 1 }).textContent).toMatch(
       /cannot be reached/,
     );
-    expect(screen.queryByText(/not found/)).toBeNull();
+    expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
   it("does not start analysis automatically and keeps initial navigation usable", async () => {

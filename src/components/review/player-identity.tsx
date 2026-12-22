@@ -111,21 +111,24 @@ export function PlayerIdentity({
         {rating !== null && <small>{rating}</small>}
       </span>
       {shown && (
-        <span
-          className={styles.accuracy}
-          aria-label={shown.label}
-          data-accuracy-color={color}
-          data-accuracy-methodology={accuracyMethodology}
-        >
-          {accuracyState === "complete" &&
-            accuracy &&
-            accuracy.unavailableMoveCount > 0 && (
-              <small className={styles.coverage}>
-                {formatAccuracyCoverage(accuracy)}
-              </small>
-            )}
-          <small>Accuracy</small> <strong>{shown.text}</strong>
-        </span>
+        <>
+          <span className="visually-hidden">{shown.label}</span>
+          <span
+            className={styles.accuracy}
+            aria-hidden="true"
+            data-accuracy-color={color}
+            data-accuracy-methodology={accuracyMethodology}
+          >
+            {accuracyState === "complete" &&
+              accuracy &&
+              accuracy.unavailableMoveCount > 0 && (
+                <small className={styles.coverage}>
+                  {formatAccuracyCoverage(accuracy)}
+                </small>
+              )}
+            <small>Accuracy</small> <strong>{shown.text}</strong>
+          </span>
+        </>
       )}
     </div>
   );

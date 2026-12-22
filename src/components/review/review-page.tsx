@@ -21,7 +21,7 @@ import {
   useBrowserLibrary,
   usePreferences,
 } from "@/components/library/use-library";
-import { PageMessage } from "@/components/page-message";
+import { PageWait } from "@/components/page-message";
 import { UnopenedGame } from "@/components/unopened-game";
 import workspace from "@/components/workspace.module.css";
 import { reviewGame } from "@/lib/analysis/review-game";
@@ -125,7 +125,7 @@ export function ReviewPage({
     reviewRunner,
   });
 
-  if (!library || !opened) return <PageMessage>Opening the game…</PageMessage>;
+  if (!library || !opened) return <PageWait>Opening the game…</PageWait>;
   if (opened.status !== "found") return <UnopenedGame reason={opened.status} />;
   return (
     <GameReview
@@ -284,6 +284,7 @@ function GameReview({
     return (
       <div
         className={styles.players}
+        role="group"
         aria-label={boardSide === "top" ? "Top player" : "Bottom player"}
       >
         <PlayerIdentity

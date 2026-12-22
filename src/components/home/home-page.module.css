@@ -1,6 +1,5 @@
 .start {
   --title-size: clamp(1.65rem, 1.25rem + 1.4vw, 2.1rem);
-  flex: 1;
   min-width: 0;
   max-width: 40rem;
   display: grid;

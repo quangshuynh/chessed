@@ -99,7 +99,9 @@ export function MoveList({
       aria-describedby={describedBy}
     >
       <div className={styles.heading} role="row">
-        <span role="columnheader" aria-label="Move number" />
+        <span role="columnheader">
+          <span className="visually-hidden">Move</span>
+        </span>
         <span role="columnheader">White</span>
         <span role="columnheader">Black</span>
       </div>

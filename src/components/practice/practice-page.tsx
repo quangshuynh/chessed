@@ -8,7 +8,7 @@ import {
   useBrowserLibrary,
   usePreferences,
 } from "@/components/library/use-library";
-import { PageMessage } from "@/components/page-message";
+import { PageWait } from "@/components/page-message";
 import { ReviewStatus } from "@/components/review/review-status";
 import { describeTabOnlyGame } from "@/components/review/saving-notes";
 import {
@@ -90,12 +90,12 @@ export function PracticePage({
     reviewRunner,
   });
 
-  if (!library || !opened) return <PageMessage>Opening the game…</PageMessage>;
+  if (!library || !opened) return <PageWait>Opening the game…</PageWait>;
   if (opened.status !== "found") return <UnopenedGame reason={opened.status} />;
   const { game } = opened;
   const names = `${game.white.name} vs ${game.black.name}`;
   if (state.status === "checking") {
-    return <PageMessage>Looking for a saved review…</PageMessage>;
+    return <PageWait>Looking for a saved review…</PageWait>;
   }
   if (state.status !== "complete") {
     return (

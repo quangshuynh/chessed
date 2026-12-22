@@ -275,7 +275,10 @@ describe("practice overview", () => {
 
   it("does not claim there are no games when they are out of reach", async () => {
     await open(new GameLibrary({ device: brokenStorage() }));
-    expect(screen.getByRole("alert").textContent).toMatch(/cannot be reached/);
-    expect(screen.queryByRole("heading")).toBeNull();
+    expect(
+      within(screen.getByRole("alert")).getByRole("heading", { level: 1 })
+        .textContent,
+    ).toMatch(/cannot be reached/);
+    expect(screen.getAllByRole("heading")).toHaveLength(1);
   });
 });

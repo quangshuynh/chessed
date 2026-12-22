@@ -5,7 +5,7 @@ import { PageMessage } from "@/components/page-message";
 export default function NotFound() {
   return (
     <PageMessage
-      tone="missing"
+      title="There is no page at this address"
       actions={
         <>
           <Link href="/" className="button button-primary">
@@ -16,8 +16,6 @@ export default function NotFound() {
           </Link>
         </>
       }
-    >
-      There is no page at this address.
-    </PageMessage>
+    />
   );
 }

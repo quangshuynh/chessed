@@ -11,7 +11,7 @@ import {
   useLibraryListing,
   usePreferences,
 } from "@/components/library/use-library";
-import { PageMessage, UnreachableLibrary } from "@/components/page-message";
+import { PageWait, UnreachableLibrary } from "@/components/page-message";
 import workspace from "@/components/workspace.module.css";
 import { getGameLibrary } from "@/lib/library/browser-library";
 import type { GameLibrary, LibraryEntry } from "@/lib/library/game-library";
@@ -41,7 +41,7 @@ export function PracticeOverview({
   const state = useLibraryListing(library);
   const { practiceInaccuracies } = usePreferences();
   if (state.status === "loading") {
-    return <PageMessage>Looking for mistakes to practice…</PageMessage>;
+    return <PageWait>Looking for mistakes to practice…</PageWait>;
   }
   if (state.status === "failed" || isOutOfReach(state.listing)) {
     return <UnreachableLibrary />;
@@ -70,13 +70,11 @@ function Waiting({
     <main className={`${workspace.page} ${styles.overview}`}>
       <div className={workspace.layout}>
         <header className={workspace.header}>
-          <div>
-            <h1>Practice</h1>
-            <p>
-              {plural(remaining, "mistake")} left to solve in{" "}
-              {plural(waiting.length, "game")}.
-            </p>
-          </div>
+          <h1>Practice</h1>
+          <p>
+            {plural(remaining, "mistake")} left to solve in{" "}
+            {plural(waiting.length, "game")}.
+          </p>
         </header>
         <NextPosition task={next} />
         <div className={`${workspace.side} ${styles.panel}`}>

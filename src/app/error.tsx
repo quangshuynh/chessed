@@ -8,7 +8,7 @@ import { PageMessage } from "@/components/page-message";
 export default function ErrorPage({ retry }: { retry: () => void }) {
   return (
     <PageMessage
-      tone="problem"
+      title="This page stopped working"
       actions={
         <>
           <button
@@ -24,7 +24,7 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
         </>
       }
     >
-      This page stopped working. Your saved games are not affected.
+      Your saved games are not affected.
     </PageMessage>
   );
 }

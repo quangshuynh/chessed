@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -18,7 +24,10 @@ afterEach(cleanup);
 it("offers to try a crashed page again, or to go on without it", () => {
   const retry = vi.fn();
   render(<ErrorPage retry={retry} />);
-  expect(screen.getByRole("alert").textContent).toMatch(/stopped working/);
+  expect(
+    within(screen.getByRole("alert")).getByRole("heading", { level: 1 })
+      .textContent,
+  ).toBe("This page stopped working");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalledOnce();
   expect(
@@ -30,7 +39,9 @@ it("offers to try a crashed page again, or to go on without it", () => {
 
 it("leads on from an address without a page", () => {
   render(<NotFound />);
-  expect(screen.getByRole("heading").textContent).toMatch(/no page/);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+    /no page/,
+  );
   expect(
     screen.getAllByRole("link").map((link) => link.getAttribute("href")),
   ).toEqual(["/", "/library"]);
