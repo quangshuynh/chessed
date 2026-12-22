@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
 
 import {
-  choosePracticeSet,
+  nextPracticePlies,
   nextPracticeSet,
+  practicePliesByCost,
   selectPracticePositions,
   type PracticePosition,
 } from "./practice-positions";
-import type { PracticeStatus } from "./practice-outcome";
+import type { PracticeOutcomes, PracticeStatus } from "./practice-outcome";
 
 const describeAll = (positions: readonly PracticePosition[]) =>
   positions.map(({ move, kind }) => `${move.ply}:${move.san}:${kind}`);
@@ -213,14 +214,34 @@ describe("choosing a practice set", () => {
     set.map(({ move }) => move.ply);
 
   it("takes the costliest mistakes but presents them in game order", () => {
-    expect(plies(choosePracticeSet(all, { size: 2 }))).toEqual([9, 21]);
-    expect(plies(choosePracticeSet(all, { size: 10 }))).toEqual([3, 9, 15, 21]);
+    // Twelve mistakes, each costlier than the one before.
+    const many = Array.from({ length: 12 }, (_, index) =>
+      fake(2 * index + 1, 0.05 + index / 100),
+    );
+    expect(plies(nextPracticeSet(many, {}))).toEqual(
+      many.slice(2).map(({ move }) => move.ply),
+    );
+    expect(plies(nextPracticeSet(all, {}))).toEqual([3, 9, 15, 21]);
   });
 
-  it("can leave out positions that are already solved", () => {
-    expect(
-      plies(choosePracticeSet(all, { size: 2, exclude: new Set([9]) })),
-    ).toEqual([15, 21]);
+  it("comes out the same from the moves a saved review lists", () => {
+    const many = Array.from({ length: 14 }, (_, index) =>
+      fake(2 * index + 1, ((index * 5) % 14) / 100 + 0.05),
+    );
+    const saved = practicePliesByCost(many);
+    expect(saved.slice(0, 3)).toEqual([23, 17, 11]);
+    for (const outcomes of [
+      {},
+      { 23: { status: "solved", attempts: 1 } },
+      Object.fromEntries(
+        saved.map((ply) => [ply, { status: "assisted", attempts: 2 }]),
+      ),
+    ] as PracticeOutcomes[]) {
+      expect(nextPracticePlies(saved, outcomes)).toEqual(
+        plies(nextPracticeSet(many, outcomes)),
+      );
+    }
+    expect(nextPracticePlies([], {})).toEqual([]);
   });
 
   it("offers what is still open first and everything again after that", () => {

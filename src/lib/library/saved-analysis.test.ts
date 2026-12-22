@@ -189,6 +189,23 @@ describe("review summary for the library", () => {
     expect(summary.black.accuracy).toBe(review.accuracy.black.value);
   });
 
+  it("lists practice moves costliest first, as the next sitting picks them", () => {
+    const { review: careless } = scriptedReview(
+      "1. e4 e5 2. Ke2 d5 3. Kf3 Nf6",
+      [
+        cp(30),
+        cp(30),
+        [[cp(30), "Nf3 Nc6"]],
+        cp(-150),
+        [[cp(-150), "exd5 Qxd5"]],
+        cp(-900),
+        cp(-900),
+      ],
+    );
+    const { white } = summarizeReview({ review: careless, analysis: encode() });
+    expect(white.practicePlies.mistakes).toEqual([5, 3]);
+  });
+
   it("lists inaccuracies apart, for players who want to practice those too", () => {
     const inaccurate = scriptedReview("1. e4 e5 2. a3", [
       cp(30),

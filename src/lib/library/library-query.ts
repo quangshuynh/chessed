@@ -1,4 +1,4 @@
-import type { TimeClass } from "@/lib/chess/time-control";
+import { TIME_CLASSES } from "@/lib/chess/time-control";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import {
   practiceStateOf,
@@ -11,26 +11,35 @@ import { REVIEW_SUMMARY_VERSION } from "./saved-analysis";
 import type { SavedGame, SavedReviewSummary } from "./saved-game";
 import type { SavedPractice } from "./saved-practice";
 
-export type LibrarySort =
-  | "opened"
-  | "played-newest"
-  | "played-oldest"
-  | "added"
-  | "practice-most"
-  | "accuracy-lowest"
-  | "player";
+/** Everything a library can be narrowed or ordered by, in display order. */
+export const LIBRARY_CHOICES = {
+  side: ["any", "white", "black"],
+  result: ["any", "won", "lost", "drawn", "unfinished"],
+  timeClass: ["any", ...TIME_CLASSES],
+  review: ["any", "reviewed", "unreviewed", "practice"],
+  sort: [
+    "opened",
+    "added",
+    "played-newest",
+    "played-oldest",
+    "practice-most",
+    "accuracy-lowest",
+    "player",
+  ],
+} as const;
 
-export interface LibraryQuery {
+type LibraryChoices = {
+  [
+    Name in keyof typeof LIBRARY_CHOICES
+  ]: (typeof LIBRARY_CHOICES)[Name][number];
+};
+
+export interface LibraryQuery extends LibraryChoices {
   player: string;
-  side: "any" | PlayerColor;
-  result: "any" | "won" | "lost" | "drawn" | "unfinished";
-  timeClass: "any" | TimeClass;
-  review: "any" | "reviewed" | "unreviewed" | "practice";
   /** Inclusive `YYYY-MM-DD` bounds; empty means open. */
   playedFrom: string;
   playedTo: string;
   favoritesOnly: boolean;
-  sort: LibrarySort;
 }
 
 export const DEFAULT_LIBRARY_QUERY: LibraryQuery = {
@@ -45,13 +54,40 @@ export const DEFAULT_LIBRARY_QUERY: LibraryQuery = {
   sort: "opened",
 };
 
-/** True when no filter hides anything; sorting does not count. */
-export function isDefaultQuery(query: LibraryQuery): boolean {
-  return (Object.keys(DEFAULT_LIBRARY_QUERY) as (keyof LibraryQuery)[]).every(
+function oneOf<T extends string>(
+  options: readonly T[],
+  value: unknown,
+  fallback: T,
+): T {
+  return options.find((option) => option === value) ?? fallback;
+}
+
+/** Reads a stored query, giving up only the parts that make no sense. */
+export function parseLibraryQuery(value: unknown): LibraryQuery {
+  const stored = (value ?? {}) as Partial<Record<keyof LibraryQuery, unknown>>;
+  const { result, review, side, sort, timeClass } = LIBRARY_CHOICES;
+  const day = (bound: unknown) =>
+    typeof bound === "string" && /^\d{4}-\d{2}-\d{2}$/.test(bound) ? bound : "";
+  return {
+    player: typeof stored.player === "string" ? stored.player : "",
+    side: oneOf(side, stored.side, "any"),
+    result: oneOf(result, stored.result, "any"),
+    timeClass: oneOf(timeClass, stored.timeClass, "any"),
+    review: oneOf(review, stored.review, "any"),
+    playedFrom: day(stored.playedFrom),
+    playedTo: day(stored.playedTo),
+    favoritesOnly: stored.favoritesOnly === true,
+    sort: oneOf(sort, stored.sort, DEFAULT_LIBRARY_QUERY.sort),
+  };
+}
+
+/** How many conditions narrow the list. An order narrows nothing. */
+export function countFilters(query: LibraryQuery): number {
+  return (Object.keys(DEFAULT_LIBRARY_QUERY) as (keyof LibraryQuery)[]).filter(
     (field) =>
-      field === "sort" ||
-      String(query[field]).trim() === String(DEFAULT_LIBRARY_QUERY[field]),
-  );
+      field !== "sort" &&
+      String(query[field]).trim() !== String(DEFAULT_LIBRARY_QUERY[field]),
+  ).length;
 }
 
 export type ReviewStatus = "reviewed" | "none" | "outdated" | "evicted";

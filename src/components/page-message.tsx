@@ -2,6 +2,16 @@ import type { ReactNode } from "react";
 
 import styles from "./page-message.module.css";
 
+/** Another tab may hold the storage, so nothing says the games are gone. */
+export function UnreachableLibrary() {
+  return (
+    <PageMessage tone="problem">
+      Your saved games cannot be reached right now. Close other Chessed tabs and
+      reload this page.
+    </PageMessage>
+  );
+}
+
 /** A page that has nothing to show yet, or nothing to show at all. */
 export function PageMessage({
   tone = "waiting",

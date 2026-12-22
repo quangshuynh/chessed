@@ -21,7 +21,10 @@ import type {
 import type { PlayerColor } from "@/lib/review/move-quality";
 import { extractPositionEvidence } from "@/lib/review/position-evidence";
 import { TRAINING_METHODOLOGY_VERSION } from "@/lib/training/policy";
-import { selectPracticePositions } from "@/lib/training/practice-positions";
+import {
+  practicePliesByCost,
+  selectPracticePositions,
+} from "@/lib/training/practice-positions";
 
 import {
   analysisCacheKey,
@@ -155,8 +158,8 @@ function summarizePlayer(
         move.classification.classification === classification,
     ).length;
   const practicePlies = (includeInaccuracies: boolean) =>
-    selectPracticePositions(review, color, { includeInaccuracies }).map(
-      ({ move }) => move.ply,
+    practicePliesByCost(
+      selectPracticePositions(review, color, { includeInaccuracies }),
     );
   return {
     accuracy: review.accuracy[color].value,

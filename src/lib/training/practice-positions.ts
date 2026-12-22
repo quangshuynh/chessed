@@ -4,7 +4,11 @@ import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
 import { TRAINING_POLICY } from "./policy";
-import { practiceStateOf, type PracticeOutcomes } from "./practice-outcome";
+import {
+  practiceStateOf,
+  type PracticeOutcomes,
+  type PracticeState,
+} from "./practice-outcome";
 
 /** The label the review itself shows for the move. */
 export type PracticeKind = "blunder" | "mistake" | "miss" | "inaccuracy";
@@ -80,27 +84,35 @@ export function selectPracticePositions(
   );
 }
 
-/** Picks the costliest positions for one sitting, kept in game order. */
-export function choosePracticeSet(
+/** The same positions as plies, costliest first, which is how reviews are saved. */
+export function practicePliesByCost(
   positions: readonly PracticePosition[],
-  options: { size?: number; exclude?: ReadonlySet<number> } = {},
-): PracticePosition[] {
-  return positions
-    .filter(({ move }) => !options.exclude?.has(move.ply))
+): number[] {
+  return [...positions]
     .sort((left, right) => right.outcomeCost - left.outcomeCost)
-    .slice(0, options.size ?? TRAINING_POLICY.sessionSize)
-    .sort((left, right) => left.move.ply - right.move.ply);
+    .map(({ move }) => move.ply);
 }
 
-/** One sitting: what is still open first, and everything again after that. */
+/**
+ * One sitting: the costliest positions that are still open, in game order, or
+ * the solved ones again once nothing is open. Expects plies costliest first.
+ */
+export function nextPracticePlies(
+  pliesByCost: readonly number[],
+  outcomes: PracticeOutcomes | undefined,
+): number[] {
+  const inState = (state: PracticeState) =>
+    pliesByCost.filter((ply) => practiceStateOf(outcomes, ply) === state);
+  const open = inState("open");
+  return (open.length > 0 ? open : inState("solved"))
+    .slice(0, TRAINING_POLICY.sessionSize)
+    .sort((left, right) => left - right);
+}
+
 export function nextPracticeSet(
   positions: readonly PracticePosition[],
   outcomes: PracticeOutcomes,
 ): PracticePosition[] {
-  const inState = (state: ReturnType<typeof practiceStateOf>) =>
-    positions.filter(
-      ({ move }) => practiceStateOf(outcomes, move.ply) === state,
-    );
-  const open = inState("open");
-  return choosePracticeSet(open.length > 0 ? open : inState("solved"));
+  const plies = nextPracticePlies(practicePliesByCost(positions), outcomes);
+  return positions.filter(({ move }) => plies.includes(move.ply));
 }

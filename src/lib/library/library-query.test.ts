@@ -1,94 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { parsePgnToReviewGame } from "@/lib/chess/pgn";
-import type { PracticeStatus } from "@/lib/training/practice-outcome";
+import { libraryEntry } from "@/test-support/library-fixtures";
 
-import { analysisCacheKey } from "./analysis-profile";
-import type { LibraryEntry } from "./game-library";
 import {
   DEFAULT_LIBRARY_QUERY,
   filterLibrary,
-  isDefaultQuery,
+  countFilters,
+  parseLibraryQuery,
   practiceProgress,
   reviewStatus,
   type LibraryQuery,
 } from "./library-query";
-import { REVIEW_SUMMARY_VERSION } from "./saved-analysis";
-import { createSavedGame, type SavedGame } from "./saved-game";
-import { mergePractice } from "./saved-practice";
-
-const NOW = "2026-10-04T12:00:00.000Z";
-
-function entry(input: {
-  white: string;
-  black: string;
-  result?: string;
-  date?: string;
-  timeControl?: string;
-  game?: Partial<SavedGame>;
-  /** Accuracy and practice plies for White and Black. */
-  reviewed?: [number, number[], number, number[]];
-  solved?: Record<number, PracticeStatus>;
-}): LibraryEntry {
-  const pgn = `[White "${input.white}"]
-[Black "${input.black}"]
-[Date "${input.date ?? "2026.10.04"}"]
-[TimeControl "${input.timeControl ?? "600"}"]
-
-1. e4 e5 ${input.result ?? "1-0"}`;
-  const base = createSavedGame({
-    payload: { source: "manual-pgn", pgn, createdAt: NOW },
-    game: parsePgnToReviewGame(pgn),
-    now: NOW,
-  });
-  const player = (accuracy: number, mistakes: number[]) => ({
-    accuracy,
-    inaccuracies: 0,
-    mistakes: 0,
-    blunders: 0,
-    misses: 0,
-    practicePlies: { mistakes, withInaccuracies: [...mistakes, 9] },
-  });
-  const game: SavedGame = {
-    ...base,
-    review: input.reviewed
-      ? {
-          analysisKey: analysisCacheKey(base.contentKey),
-          completedAt: NOW,
-          evidenceBytes: 100,
-          summaryVersion: REVIEW_SUMMARY_VERSION,
-          evaluationTrace: [0, 2, 1],
-          white: player(input.reviewed[0], input.reviewed[1]),
-          black: player(input.reviewed[2], input.reviewed[3]),
-        }
-      : null,
-    ...input.game,
-  };
-  return {
-    game,
-    home: "device",
-    practice: {
-      white: input.solved
-        ? mergePractice({
-            saved: null,
-            gameId: game.id,
-            side: "white",
-            now: NOW,
-            outcomes: Object.fromEntries(
-              Object.entries(input.solved).map(([ply, status]) => [
-                ply,
-                { status, attempts: 1 },
-              ]),
-            ),
-          })
-        : null,
-      black: null,
-    },
-  };
-}
 
 const LIBRARY = [
-  entry({
+  libraryEntry({
     white: "Alice",
     black: "Bob",
     result: "1-0",
@@ -97,7 +22,7 @@ const LIBRARY = [
     game: { playerColor: "white", lastOpenedAt: "2026-10-05T00:00:00.000Z" },
     reviewed: [91, [3], 70, [4, 8]],
   }),
-  entry({
+  libraryEntry({
     white: "Carol",
     black: "Alice",
     result: "1-0",
@@ -106,7 +31,7 @@ const LIBRARY = [
     game: { favorite: true, lastOpenedAt: "2026-10-07T00:00:00.000Z" },
     reviewed: [88, [], 62, [2, 4, 6]],
   }),
-  entry({
+  libraryEntry({
     white: "Bob",
     black: "Dan",
     result: "1/2-1/2",
@@ -114,7 +39,7 @@ const LIBRARY = [
     timeControl: "1/86400",
     game: { lastOpenedAt: "2026-10-06T00:00:00.000Z" },
   }),
-  entry({
+  libraryEntry({
     white: "Erin",
     black: "Frank",
     result: "*",
@@ -137,13 +62,17 @@ describe("finding saved games", () => {
       "Alice-Bob",
       "Erin-Frank",
     ]);
-    expect(isDefaultQuery(DEFAULT_LIBRARY_QUERY)).toBe(true);
-    expect(isDefaultQuery({ ...DEFAULT_LIBRARY_QUERY, player: " " })).toBe(
-      true,
-    );
-    expect(isDefaultQuery({ ...DEFAULT_LIBRARY_QUERY, side: "white" })).toBe(
-      false,
-    );
+  });
+
+  it("counts what narrows the list, which an order or a blank name does not", () => {
+    const count = (query: Partial<LibraryQuery>) =>
+      countFilters({ ...DEFAULT_LIBRARY_QUERY, ...query });
+    expect(count({})).toBe(0);
+    expect(count({ player: "  ", sort: "player" })).toBe(0);
+    expect(count({ side: "white" })).toBe(1);
+    expect(
+      count({ player: "bob", favoritesOnly: true, playedTo: "2026-09-01" }),
+    ).toBe(3);
   });
 
   it("searches both players by any part of the name", () => {
@@ -200,7 +129,7 @@ describe("finding saved games", () => {
   it("finds games with something left to practise", () => {
     expect(names({ review: "practice" })).toEqual(["Carol-Alice", "Alice-Bob"]);
     // Alice made no mistakes as White against Bob that are still unsolved.
-    const solved = entry({
+    const solved = libraryEntry({
       white: "Alice",
       black: "Bob",
       game: { playerColor: "white" },
@@ -269,6 +198,47 @@ describe("ordering saved games", () => {
   });
 });
 
+describe("remembered filters", () => {
+  it("come back exactly as they were stored", () => {
+    const query: LibraryQuery = {
+      player: "bob",
+      side: "black",
+      result: "won",
+      timeClass: "correspondence",
+      review: "practice",
+      playedFrom: "2026-09-01",
+      playedTo: "",
+      favoritesOnly: true,
+      sort: "accuracy-lowest",
+    };
+    expect(parseLibraryQuery(JSON.parse(JSON.stringify(query)))).toEqual(query);
+  });
+
+  it("lose only the parts that make no sense", () => {
+    expect(
+      parseLibraryQuery({
+        player: 7,
+        side: "red",
+        result: "won",
+        timeClass: null,
+        review: "constructor",
+        playedFrom: "soon",
+        playedTo: "2026-09-01T00:00",
+        favoritesOnly: "yes",
+        sort: "player",
+        unknown: true,
+      }),
+    ).toEqual({ ...DEFAULT_LIBRARY_QUERY, result: "won", sort: "player" });
+  });
+
+  it.each([null, undefined, 3, "text", []])(
+    "start over when %j is all there is",
+    (stored) => {
+      expect(parseLibraryQuery(stored)).toEqual(DEFAULT_LIBRARY_QUERY);
+    },
+  );
+});
+
 describe("library status", () => {
   const reviewed = LIBRARY[0].game;
 
@@ -290,7 +260,7 @@ describe("library status", () => {
   });
 
   it("counts only positions that are still part of the practice set", () => {
-    const practiced = entry({
+    const practiced = libraryEntry({
       white: "Alice",
       black: "Bob",
       reviewed: [80, [3, 7, 11], 90, []],
@@ -309,7 +279,7 @@ describe("library status", () => {
   });
 
   it("drops a mistake that a deeper check has withdrawn", () => {
-    const practiced = entry({
+    const practiced = libraryEntry({
       white: "Alice",
       black: "Bob",
       reviewed: [80, [3, 7], 90, []],
@@ -323,7 +293,7 @@ describe("library status", () => {
   });
 
   it("counts inaccuracies only for players who practice them", () => {
-    const practiced = entry({
+    const practiced = libraryEntry({
       white: "Alice",
       black: "Bob",
       reviewed: [80, [3], 90, []],

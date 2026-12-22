@@ -1,0 +1,182 @@
+.games {
+  container-type: inline-size;
+}
+.games ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.games > button {
+  margin-top: 1rem;
+}
+/* The controls, where there are any, get a column of their own. */
+.games:has(.controls) {
+  --controls: 5rem;
+}
+
+.row {
+  position: relative;
+  padding: 0.75rem 0.5rem;
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.75fr) minmax(0, 1.1fr) minmax(0, 1.7fr) minmax(0, 1.25fr)
+    var(--controls,);
+  align-items: center;
+  column-gap: 1.75rem;
+  border-bottom: 1px solid var(--border);
+}
+li.row:hover {
+  background: var(--surface);
+}
+.row p {
+  margin: 0;
+}
+/* The whole row opens the review; its own controls stay above that. */
+.cover {
+  position: absolute;
+  inset: 0;
+}
+.cover:focus-visible {
+  outline-offset: -3px;
+}
+.practice a,
+.controls {
+  position: relative;
+}
+
+.players {
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1rem;
+}
+.player {
+  grid-column: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.player::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--ebony);
+  border: 1px solid var(--border-strong);
+  border-radius: 0.15rem;
+}
+.player[data-color="white"]::before {
+  background: var(--maple);
+  border-color: var(--maple);
+}
+.player small {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.player[data-own="true"] .name {
+  font-weight: 750;
+}
+.accuracy {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts {
+  grid-column: 2;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+.facts strong {
+  display: block;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.review {
+  grid-column: 3;
+  min-width: 0;
+}
+.practice {
+  grid-column: 4;
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+}
+.review p,
+.practice p {
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+.controls {
+  grid-column: 5;
+  grid-row: 1;
+  justify-self: end;
+  display: flex;
+}
+
+.header {
+  padding-block: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.header .facts {
+  font-size: inherit;
+}
+
+@container (max-width: 66rem) {
+  .row {
+    grid-template-columns:
+      minmax(0, 1.4fr) minmax(0, 1fr)
+      var(--controls,);
+  }
+  .review {
+    grid-column: 1;
+    margin-top: 0.5rem;
+  }
+  .practice {
+    grid-column: 2 / -1;
+    margin-top: 0.5rem;
+  }
+  .controls {
+    grid-column: 3;
+  }
+  .header .review,
+  .header .practice {
+    display: none;
+  }
+}
+@container (max-width: 37.5rem) {
+  .row {
+    padding-inline: 0;
+    grid-template-columns: minmax(0, 1fr) var(--controls,);
+    column-gap: 0.75rem;
+  }
+  .facts,
+  .review,
+  .practice {
+    grid-column: 1 / -1;
+  }
+  .facts {
+    padding-top: 0.3rem;
+  }
+  .facts strong {
+    display: inline;
+    font-size: inherit;
+  }
+  .controls {
+    grid-column: 2;
+  }
+  /* Nothing left in the rows is a column that needs a name. */
+  .header {
+    display: none;
+  }
+}

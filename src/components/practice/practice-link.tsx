@@ -17,6 +17,15 @@ export function practiceOwner(
   return side === "white" ? "White's" : "Black's";
 }
 
+export function practiceTitle(
+  game: Pick<SavedGame, "white" | "black" | "playerColor">,
+  side: PlayerColor,
+): string {
+  const owner = game.playerColor === side ? "Your" : `${game[side].name}'s`;
+  const opponent = game[side === "white" ? "black" : "white"].name;
+  return `${owner} mistakes against ${opponent}`;
+}
+
 export function practiceLabel(
   progress: PracticeProgress,
   owner: string,

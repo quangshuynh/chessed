@@ -9,11 +9,10 @@ import {
   type RefObject,
 } from "react";
 
-import { Board, type BoardArrow } from "@/components/board/board";
+import type { BoardArrow } from "@/components/board/board";
 import { focusBoard } from "@/components/board/board-keys";
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
 import { reviewNavigationStep } from "@/components/review/keyboard-navigation";
-import { PlayerIdentity } from "@/components/review/player-identity";
 import workspace from "@/components/workspace.module.css";
 import { applyUci, type BoardMove } from "@/lib/chess/board-moves";
 import { getMoveSound } from "@/lib/chess/move-sound";
@@ -46,6 +45,7 @@ import type { PracticeSession } from "@/lib/training/practice-session";
 
 import { LineExplorer } from "./line-explorer";
 import { MoveEntry } from "./move-entry";
+import { PracticeBoard } from "./practice-board";
 import styles from "./practice.module.css";
 import { usePracticeSession } from "./use-practice-session";
 
@@ -244,18 +244,6 @@ export function PracticeSitting({
       : undefined;
   const steps = exploration ? explorationMoves(exploration) : [];
 
-  const player = (boardSide: "top" | "bottom") => {
-    const color = boardSide === "bottom" ? orientation : OPPOSITE[orientation];
-    return (
-      <PlayerIdentity
-        color={color}
-        name={game[color].name}
-        rating={game[color].rating}
-        boardSide={boardSide}
-      />
-    );
-  };
-
   return (
     <main className={workspace.page}>
       <div className={workspace.layout}>
@@ -277,21 +265,15 @@ export function PracticeSitting({
           className={workspace.board}
           aria-label="Practice board"
         >
-          <div className={workspace.stack} data-board-stack>
-            {player("top")}
-            <div data-board-orientation={orientation}>
-              <Board
-                id="practice-board"
-                fen={fen}
-                orientation={orientation}
-                lastMove={lastMove}
-                arrows={arrows}
-                highlight={hint}
-                onMove={onMove}
-              />
-            </div>
-            {player("bottom")}
-          </div>
+          <PracticeBoard
+            game={game}
+            fen={fen}
+            orientation={orientation}
+            lastMove={lastMove}
+            arrows={arrows}
+            highlight={hint}
+            onMove={onMove}
+          />
           <div className={workspace.navigation}>
             {exploration ? (
               <>

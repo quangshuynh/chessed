@@ -31,7 +31,7 @@ export interface SavedPlayerReview {
   mistakes: number;
   blunders: number;
   misses: number;
-  /** Plies of the positions worth practising, under either preference. */
+  /** Moves worth practising under either preference, costliest first. */
   practicePlies: { mistakes: number[]; withInaccuracies: number[] };
 }
 

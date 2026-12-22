@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 
-import type { RibbonMark } from "@/components/game-ribbon";
 import { gameFacts } from "@/components/game-text";
 import {
   useBrowserLibrary,
@@ -44,14 +43,14 @@ import {
   type PracticeOutcomes,
 } from "@/lib/training/practice-outcome";
 import {
-  choosePracticeSet,
   nextPracticeSet,
   selectPracticePositions,
   type PracticePosition,
 } from "@/lib/training/practice-positions";
 import type { PracticeSession } from "@/lib/training/practice-session";
 
-import { PracticeLink } from "./practice-link";
+import { PracticeLink, practiceTitle } from "./practice-link";
+import { practiceMarks } from "./practice-marks";
 import { PracticeSitting } from "./practice-sitting";
 import { PracticeSummaryView } from "./practice-summary";
 import styles from "./practice.module.css";
@@ -72,11 +71,6 @@ const OPPOSITE: Record<PlayerColor, PlayerColor> = {
   white: "black",
   black: "white",
 };
-
-function practiceTitle(game: SavedGame, side: PlayerColor): string {
-  const owner = game.playerColor === side ? "Your" : `${game[side].name}'s`;
-  return `${owner} mistakes against ${game[OPPOSITE[side]].name}`;
-}
 
 export function PracticePage({
   gameId,
@@ -282,12 +276,9 @@ function GamePractice({
   const deal = (positions: readonly PracticePosition[], pool = round.pool) =>
     setRound({ id: round.id + 1, pool, positions, finished: null });
 
-  const marksFor = (currentPly?: number): RibbonMark[] =>
-    round.pool.flatMap(({ move: { ply } }): RibbonMark[] => {
-      if (ply === currentPly) return [{ ply, state: "current" }];
-      const state = practiceStateOf(outcomes, ply);
-      return state === "withdrawn" ? [] : [{ ply, state }];
-    });
+  const plies = round.pool.map(({ move }) => move.ply);
+  const marksFor = (currentPly?: number) =>
+    practiceMarks(plies, outcomes, currentPly);
 
   if (round.positions.length === 0) {
     const name = game.playerColor === side ? "You" : game[side].name;
@@ -313,7 +304,6 @@ function GamePractice({
 
   const title = practiceTitle(game, side);
   if (round.finished) {
-    const plies = round.pool.map(({ move }) => move.ply);
     const { remaining, total } = progressThrough(plies, { outcomes });
     const next = nextPracticeSet(round.pool, outcomes);
     const available = round.pool.filter(
@@ -337,9 +327,7 @@ function GamePractice({
               : null
         }
         onContinue={() => deal(next)}
-        onRepeat={() =>
-          deal(choosePracticeSet(available, { size: available.length }))
-        }
+        onRepeat={() => deal(available)}
       />
     );
   }
