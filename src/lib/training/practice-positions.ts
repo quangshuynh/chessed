@@ -2,7 +2,9 @@ import { repetitionKey } from "@/lib/chess/terminal";
 import { scoreMoveAccuracy } from "@/lib/review/accuracy";
 import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
+import { shownLabel, type ShownLabel } from "@/lib/review/shown-label";
 
+import { bestLine, gameLine, isWorthFinding } from "./judged-line";
 import { TRAINING_POLICY } from "./policy";
 import {
   practiceStateOf,
@@ -11,7 +13,10 @@ import {
 } from "./practice-outcome";
 
 /** The label the review itself shows for the move. */
-export type PracticeKind = "blunder" | "mistake" | "miss" | "inaccuracy";
+export type PracticeKind = Extract<
+  ShownLabel,
+  "blunder" | "mistake" | "miss" | "inaccuracy"
+>;
 
 export interface PracticePosition {
   /** The reviewed game move, with every observation practice relies on. */
@@ -22,21 +27,16 @@ export interface PracticePosition {
 }
 
 function practiceKind(move: ReviewMove): PracticeKind | null {
-  if (move.specialClassification?.classification === "miss") return "miss";
-  if (move.classification.status !== "classified") return null;
-  const { classification } = move.classification;
-  return classification === "best" || classification === "good"
-    ? null
-    : classification;
-}
-
-function missedShortMate(move: ReviewMove): boolean {
-  const before = move.playerEvaluationBefore;
-  return (
-    before?.kind === "mate" &&
-    before.outcome === "favorable" &&
-    before.moves <= TRAINING_POLICY.shortMateMoves
-  );
+  const label = shownLabel(move);
+  switch (label) {
+    case "blunder":
+    case "mistake":
+    case "miss":
+    case "inaccuracy":
+      return label;
+    default:
+      return null;
+  }
 }
 
 function practicePosition(
@@ -50,10 +50,9 @@ function practicePosition(
   if (!move.bestMoveUci || move.playedBestMove !== false) return null;
   const accuracy = scoreMoveAccuracy(move);
   if (accuracy.status !== "scored") return null;
-  const worthwhile =
-    accuracy.outcomeDrop >= TRAINING_POLICY.acceptedOutcomeCost ||
-    (kind === "miss" && missedShortMate(move));
-  return worthwhile ? { move, kind, outcomeCost: accuracy.outcomeDrop } : null;
+  return isWorthFinding(bestLine(move), gameLine(move), move.player)
+    ? { move, kind, outcomeCost: accuracy.outcomeDrop }
+    : null;
 }
 
 /**

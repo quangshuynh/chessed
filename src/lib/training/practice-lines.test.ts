@@ -43,7 +43,9 @@ const checked = (
     },
   });
 const summary = (judgement: ReturnType<typeof fromReview>) =>
-  practiceLines(position, judgement).map(({ id, line }) => [id, line.moveUci]);
+  practiceLines(position, judgement, judgement?.attempt.moveUci ?? null).map(
+    ({ id, line }) => [id, line.moveUci],
+  );
 
 describe("lines to explore after a practice position", () => {
   it("compares the best move with the one played when nothing was tried", () => {
@@ -51,8 +53,8 @@ describe("lines to explore after a practice position", () => {
       ["best", uci.best],
       ["game", uci.game],
     ]);
-    const [best, played] = practiceLines(position, null);
-    expect(best).toMatchObject({ depth: 12, line: { evaluation: cp(20) } });
+    const [best, played] = practiceLines(position, null, null);
+    expect(best.line).toMatchObject({ depth: 12, evaluation: cp(20) });
     expect(best.line.lineUci).toHaveLength(3);
     // The refutation, not merely the bad move itself.
     expect(played.line.lineUci).toEqual([uci.game, "h5e5", "d8e7", "e5h8"]);
@@ -83,12 +85,58 @@ describe("lines to explore after a practice position", () => {
       [uci.best, 22],
       [uci.game, 640],
     ]);
-    const lines = practiceLines(position, judgement);
-    expect(lines.map(({ id, line }) => [id, line.evaluation])).toEqual([
+    const lines = practiceLines(position, judgement, uci.unranked);
+    expect(
+      lines.map(({ id, line }) => [id, line.evaluation, line.depth]),
+    ).toEqual([
       // The check liked this answer better than the review's first choice.
-      ["attempt", cp(15)],
-      ["game", cp(640)],
+      ["attempt", cp(15), 16],
+      ["best", cp(22), 16],
+      ["game", cp(640), 16],
     ]);
-    expect(lines.every(({ depth }) => depth === 16)).toBe(true);
+  });
+
+  it("lists every move once when the game move comes out on top", () => {
+    const ranked = [
+      [uci.game, -5],
+      [uci.best, 10],
+      [uci.unranked, 90],
+    ] as const;
+    expect(summary(checked(uci.unranked, ranked))).toEqual([
+      ["attempt", uci.unranked],
+      ["best", uci.best],
+      ["game", uci.game],
+    ]);
+  });
+
+  it("claims no answer where the player gave none", () => {
+    const judgement = checked(uci.best, [
+      [uci.game, -5],
+      [uci.best, 10],
+    ]);
+    expect(
+      practiceLines(position, judgement, null).map(({ id }) => id),
+    ).toEqual(["best", "game"]);
+  });
+
+  it("gives the game line the depth of its own search", () => {
+    // The review looked at the next position in a search of its own.
+    const { analysisAfter } = position.move;
+    const move = {
+      ...position.move,
+      analysisAfter: {
+        ...analysisAfter!,
+        limit: { ...analysisAfter!.limit, achievedDepth: 9 },
+      },
+    };
+    expect(
+      practiceLines({ ...position, move }, null, null).map(({ line }) => [
+        line.moveUci,
+        line.depth,
+      ]),
+    ).toEqual([
+      [uci.best, 12],
+      [uci.game, 9],
+    ]);
   });
 });

@@ -1,42 +1,33 @@
 import type { LineId } from "./exploration";
-import {
-  bestLine,
-  gameLine,
-  type AttemptJudgement,
-  type JudgedLine,
-} from "./judge-attempt";
+import type { AttemptJudgement } from "./judge-attempt";
+import { bestLine, gameLine, type JudgedLine } from "./judged-line";
 import type { PracticePosition } from "./practice-positions";
 
 export interface PracticeLine {
   id: Exclude<LineId, "own">;
   line: JudgedLine;
-  /** Search depth behind the evaluation, when an engine gave one. */
-  depth: number | null;
 }
 
 /**
  * What there is to compare once a position is done: the player's answer, the
- * strongest move, and the game move with its refutation, each shown once. All
- * of them come from the same search, so their evaluations can be compared.
+ * review's first choice, and the game move with its refutation. Every move is
+ * listed once, as the search that settled the position rates it.
  */
 export function practiceLines(
   { move }: PracticePosition,
   judgement: AttemptJudgement | null,
+  attemptUci: string | null,
 ): PracticeLine[] {
-  const reference = judgement?.reference ?? bestLine(move);
+  const best = judgement?.best ?? bestLine(move);
   const game = judgement?.game ?? gameLine(move);
-  const attempt = judgement?.attempt ?? null;
-  const depth =
-    judgement?.basis === "check"
-      ? judgement.depth
-      : (move.analysisBefore?.limit.achievedDepth ?? null);
+  const attempt = attemptUci !== null && judgement ? judgement.attempt : null;
   const lines: PracticeLine[] = [];
   if (attempt && attempt.moveUci !== game.moveUci) {
-    lines.push({ id: "attempt", line: attempt, depth });
+    lines.push({ id: "attempt", line: attempt });
   }
-  if (attempt?.moveUci !== reference.moveUci) {
-    lines.push({ id: "best", line: reference, depth });
+  if (attempt?.moveUci !== best.moveUci) {
+    lines.push({ id: "best", line: best });
   }
-  lines.push({ id: "game", line: game, depth });
+  lines.push({ id: "game", line: game });
   return lines;
 }

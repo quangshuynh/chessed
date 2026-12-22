@@ -390,7 +390,10 @@ describe("material explanations", () => {
       analyzed(game, 1, cp(-400), { pv: ["d8d5", "e1f1", "d5d4"] }),
     ]);
     expect(explanation.reason).toBe("lost-material");
-    expect(explanation.summary).toBe("This move loses 10 points of material.");
+    // Counted at the end of the line, not at the next move.
+    expect(explanation.summary).toBe(
+      "This move loses 10 points of material in the analyzed line.",
+    );
   });
 
   it("never calls a recaptured capture a material gain", () => {
@@ -440,6 +443,25 @@ describe("mate explanations", () => {
     expect(explanation.summary).toBe("This move allows a forced mate.");
     expect(explanation.details).toContain("The opponent now has mate in 2.");
   });
+
+  it.each([
+    ["allows", cp(50), mate(-2)],
+    ["misses", mate(3), cp(100)],
+  ])(
+    "does not call the played move the better one when it %s a mate",
+    (verb, before, after) => {
+      // One search saw the mate and the other did not; the move is the same.
+      const explanation = explainPly(OPENING, 1, (game) => [
+        analyzed(game, 0, before, { bestMoveUci: "e2e4" }),
+        analyzed(game, 1, after),
+      ]);
+      expect(explanation.summary).toBe(`This move ${verb} a forced mate.`);
+      expect(explanation.details).toContain(
+        "It was still the engine's top choice.",
+      );
+      expect(JSON.stringify(explanation.details)).not.toContain("Best was");
+    },
+  );
 
   it("explains escaping a forced mate", () => {
     const explanation = mateCase(mate(-3), cp(-200));
@@ -654,7 +676,7 @@ describe("special classification explanations", () => {
       "This move misses a continuation that wins material.",
     );
     expect(explanation.details?.[0]).toBe(
-      "Best was Qxd5, winning 9 points of material.",
+      "Best was Qxd5, winning 9 points of material in the analyzed line.",
     );
   });
 });

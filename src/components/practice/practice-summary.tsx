@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
 import { formatGraphPositionLabel } from "@/lib/review/evaluation-graph";
-import type { PracticeStatus } from "@/lib/training/practice-outcome";
+import type { PracticeOutcome } from "@/lib/training/practice-outcome";
 import type { PracticeKind } from "@/lib/training/practice-positions";
 import {
   summarizePractice,
@@ -12,13 +12,23 @@ import {
 
 import styles from "./practice.module.css";
 
-const RESULTS: Record<PracticeStatus, string> = {
-  solved: "Solved on the first try",
-  assisted: "Solved with help",
-  revealed: "Solution shown",
-  skipped: "Skipped",
-  disputed: "Does not count",
-};
+function describeResult({ attempts, status }: PracticeOutcome): string {
+  switch (status) {
+    case "solved":
+      return "Solved on the first try";
+    case "assisted":
+      if (attempts <= 1) return "Solved with a hint";
+      return attempts === 2
+        ? "Solved on the second try"
+        : `Solved on try ${attempts}`;
+    case "revealed":
+      return "Solution shown";
+    case "skipped":
+      return "Skipped";
+    case "disputed":
+      return "Does not count";
+  }
+}
 const KINDS: Record<PracticeKind, string> = {
   blunder: "Blunder",
   mistake: "Mistake",
@@ -79,9 +89,9 @@ export function PracticeSummaryView({
       <GameRibbon trace={trace} marks={marks} />
       <ol className={styles.results}>
         {session.positions.map(({ kind, move }, index) => {
-          const status = session.results[index]?.status ?? "skipped";
+          const result = session.results[index];
           return (
-            <li key={move.ply} data-result={status}>
+            <li key={move.ply} data-result={result?.status}>
               <Link href={`${reviewHref}?ply=${move.ply}`}>
                 <strong>
                   {formatGraphPositionLabel(
@@ -91,7 +101,7 @@ export function PracticeSummaryView({
                   )}
                 </strong>
                 <span>{KINDS[kind]}</span>
-                <span>{RESULTS[status]}</span>
+                <span>{result && describeResult(result)}</span>
               </Link>
             </li>
           );

@@ -25,6 +25,28 @@ describe("splitting a PGN collection", () => {
     expect(splitPgn(`\uFEFF${FIRST}`)).toEqual([FIRST]);
   });
 
+  it("separates games without tags where one has ended", () => {
+    const games = [
+      "1. e4 e5 2. Nf3 1-0",
+      "1. d4 d5 2. c4\n2... e6 {solid} 0-1 {Black won on time.}",
+      "1. c4 ; quiet\n1/2-1/2",
+      "1.g3 *",
+    ];
+    expect(splitPgn(games.join("\n\n"))).toEqual(games);
+    expect(splitPgn(games.join("\n"))).toEqual(games);
+  });
+
+  it("does not take a result in the notes for the end of a game", () => {
+    for (const notes of [
+      "1. e4 {better than\n1. d4 was 1-0\n1. c4 in the last round} e5 1-0",
+      "1. e4 e5 ; in the cup this went 1-0\n2. Nf3 *",
+      "1. e4 e5 (1... c5 was 0-1)\n2. Nf3 *",
+      "1. e4 e5 2. Nf3 1-0\n{Black resigned: 1. e4 is hard to meet.}",
+    ]) {
+      expect(splitPgn(notes)).toEqual([notes]);
+    }
+  });
+
   it("finds nothing in blank text", () => {
     expect(splitPgn("")).toEqual([]);
     expect(splitPgn(" \n\r\n\t")).toEqual([]);

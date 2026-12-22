@@ -26,8 +26,10 @@ export interface PracticeSession {
 export type PracticeAction =
   | { type: "attempt"; uci: string }
   | { type: "judged"; index: number; uci: string; judgement: AttemptJudgement }
+  /** A deeper look at the position found nothing worth solving. */
+  | { type: "withdrawn"; index: number; judgement: AttemptJudgement }
   /** Takes an answer back before its verdict arrives. */
-  | { type: "withdraw" }
+  | { type: "take-back" }
   | { type: "retry" }
   | { type: "hint" }
   | { type: "reveal" }
@@ -132,7 +134,11 @@ export function practiceReducer(
         action.uci === session.attemptUci
         ? applyJudgement(session, action.judgement)
         : session;
-    case "withdraw":
+    case "withdrawn":
+      return done || action.index !== session.index
+        ? session
+        : applyJudgement({ ...session, attemptUci: null }, action.judgement);
+    case "take-back":
       return session.step === "checking"
         ? { ...session, step: "attempting", attemptUci: null }
         : session;

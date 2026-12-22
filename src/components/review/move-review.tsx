@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { formatPrincipalVariation, uciMoveToSan } from "@/lib/chess/notation";
 import { formatGraphPositionLabel } from "@/lib/review/evaluation-graph";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
 import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import type { EngineEvaluation } from "@/lib/review/interfaces";
 import {
@@ -10,11 +11,7 @@ import {
 } from "@/lib/review/move-explanation";
 
 import styles from "./move-review.module.css";
-import {
-  formatEvaluation,
-  formatTerminalReason,
-  moveLabel,
-} from "./review-format";
+import { formatTerminalReason, moveLabel } from "./review-format";
 
 const evaluationText = (evaluation: EngineEvaluation | null | undefined) =>
   evaluation ? formatEvaluation(evaluation) : "Unavailable";

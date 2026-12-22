@@ -14,7 +14,8 @@ import {
   describeSolution,
   describeTask,
 } from "./feedback";
-import type { AttemptJudgement, JudgedLine } from "./judge-attempt";
+import type { AttemptJudgement } from "./judge-attempt";
+import type { JudgedLine } from "./judged-line";
 import { selectPracticePositions } from "./practice-positions";
 
 const { review } = scriptedReview("1. e4 e5 2. Nf3 Nc6 3. h4 *", [
@@ -33,7 +34,14 @@ const line = (
   extra: Partial<JudgedLine> = {},
 ): JudgedLine => {
   const lineUci = uciLine(position.move.fenBefore, san);
-  return { moveUci: lineUci[0], evaluation, ending: null, lineUci, ...extra };
+  return {
+    moveUci: lineUci[0],
+    evaluation,
+    depth: 16,
+    ending: null,
+    lineUci,
+    ...extra,
+  };
 };
 
 function feedback(
@@ -45,7 +53,8 @@ function feedback(
     depth: 16,
     cost: 0.1,
     attempt: line("a3 d5", cp(-20)),
-    reference: line("Bc4 Bc5", cp(120)),
+    best: line("Bc4 Bc5", cp(120)),
+    strongest: line("Bc4 Bc5", cp(120)),
     game: line("h4 d5", cp(-60)),
     ...judgement,
   });
@@ -91,19 +100,49 @@ describe("practice feedback", () => {
   });
 
   it("says when a deeper look prefers the answer to the review's choice", () => {
-    const attempt = line("Nc3 Nf6", cp(150));
     expect(
       feedback({
         verdict: "solved",
-        grade: "equivalent",
+        grade: "stronger",
         cost: 0,
-        attempt,
-        reference: attempt,
+        attempt: line("Nc3 Nf6", cp(150)),
+        strongest: line("Nc3 Nf6", cp(150)),
       }),
     ).toEqual([
       "success",
       "Even better",
       "At depth 16 the engine prefers Nc3 to the review's first choice, Bc4.",
+    ]);
+  });
+
+  it("does not pass a slower mate or a smaller win off as the best move", () => {
+    expect(
+      feedback({
+        verdict: "solved",
+        grade: "slower-mate",
+        cost: 0,
+        attempt: line("Nc3 Nf6", mate(3)),
+        best: line("Bc4 Bc5", mate(2)),
+        strongest: line("Bc4 Bc5", mate(2)),
+      }),
+    ).toEqual([
+      "success",
+      "Good move",
+      "Nc3 forces mate in 3. The engine's first choice, Bc4, does it in 2.",
+    ]);
+    expect(
+      feedback({
+        verdict: "solved",
+        grade: "still-winning",
+        cost: 0.18,
+        attempt: line("Nc3 Nf6", cp(420)),
+        best: line("Bc4 Bc5", cp(900)),
+        strongest: line("Bc4 Bc5", cp(900)),
+      }),
+    ).toEqual([
+      "success",
+      "Good move",
+      "Nc3 keeps a winning position. The engine's first choice, Bc4, is stronger still.",
     ]);
   });
 
@@ -113,11 +152,16 @@ describe("practice feedback", () => {
     }
   });
 
-  it("explains a rejection with the engine's reply", () => {
+  it("explains a rejection with the engine's reply and what it costs", () => {
     expect(feedback({ verdict: "rejected" })).toEqual([
       "miss",
       "Not this one",
-      "The engine answers a3 with d5.",
+      "The engine answers a3 with d5 and gives -0.20, against +1.20 for the best move.",
+    ]);
+    expect(feedback({ verdict: "improved" })).toEqual([
+      "partial",
+      "Better, but not enough",
+      "a3 improves on h4, but there is something stronger. The engine gives it -0.20, against +1.20 for the best move.",
     ]);
   });
 
@@ -161,7 +205,7 @@ describe("practice feedback", () => {
       feedback({
         verdict: "improved",
         attempt: line("a3 d5", cp(900)),
-        reference: line("Bc4 Bc5", mate(2)),
+        strongest: line("Bc4 Bc5", mate(2)),
       }),
     ).toEqual([
       "partial",
@@ -195,13 +239,43 @@ describe("practice feedback", () => {
       "This move could not be checked",
       "The engine is not available, and the saved review does not cover a3. This try does not count.",
     ]);
+    expect(
+      feedback({
+        verdict: "inconclusive",
+        basis: "review",
+        cost: 0.04,
+        attempt: line("a3", cp(60)),
+      }),
+    ).toEqual([
+      "neutral",
+      "This move could not be checked",
+      "The engine is not available, and the saved review alone is too close to call on a3. This try does not count.",
+    ]);
   });
 
-  it("does not blame the player for a withdrawn mistake", () => {
-    expect(feedback({ verdict: "disputed" })).toEqual([
-      "neutral",
-      "A closer call than the review thought",
-      "At depth 16 the game move h4 holds up, so this position does not count.",
+  it("says why a position is withdrawn, without blaming the player", () => {
+    const withdrawn = (best: EngineEvaluation, game: EngineEvaluation) => {
+      const review = line("Bc4 Bc5", best);
+      const played = line("h4 d5", game);
+      return feedback({
+        verdict: "disputed",
+        best: review,
+        strongest: review,
+        game: played,
+      });
+    };
+    const headline = ["neutral", "This position does not count"];
+    expect(withdrawn(cp(40), cp(35))).toEqual([
+      ...headline,
+      "At depth 16, Bc4 is no real improvement on the game move, h4.",
+    ]);
+    expect(withdrawn(cp(-450), cp(-900))).toEqual([
+      ...headline,
+      "At depth 16 the engine considers White lost here even with the best move.",
+    ]);
+    expect(withdrawn(cp(900), cp(410))).toEqual([
+      ...headline,
+      "At depth 16 the game move, h4, still leaves White winning.",
     ]);
   });
 

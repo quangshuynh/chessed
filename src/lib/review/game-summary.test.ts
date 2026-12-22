@@ -20,6 +20,19 @@ const LEGAL_SCRIPT = [
   mate(1),
 ];
 
+/** White has a mate in two and takes a bishop instead. */
+const MISSED_MATE =
+  '[SetUp "1"]\n[FEN "4r1k1/3Q2pp/1p2p1b1/3p2q1/P3p3/BP4b1/6PP/5R1K w - - 0 28"]\n\n28. hxg3 Qh5+ *';
+const MISSED_MATE_SCRIPT = [
+  [
+    [mate(2), "Qxe8+"],
+    [mate(3), "Qxe6+"],
+    [cp(300), "Bd6"],
+  ] as const,
+  cp(-366),
+  cp(-366),
+];
+
 describe("key moments of a game", () => {
   it("names the move that decided the game", () => {
     const { review } = scriptedReview(LEGAL_MATE, LEGAL_SCRIPT);
@@ -115,9 +128,48 @@ describe("key moments of a game", () => {
       [[cp(200), "Nc6"]],
       cp(700),
     ]);
-    const { moments } = summarizeGame(review, null);
+    // White went on to win, but the game was decided before this.
+    const { moments } = summarizeGame(review, "white");
+    expect(moments[0]).toMatchObject({ turningPoint: false, decisive: false });
     expect(describeKeyMoment(moments[0])).toBe(
       "White was already clearly better, and this made it worse for Black.",
+    );
+  });
+
+  it("never holds the engine's own first choice against a player", () => {
+    // Morphy's 15. Bxd7+ wins by force, and the score still drops: the search
+    // before it was too hopeful. A bare score means the engine agreed.
+    const { review } = scriptedReview(
+      "1. e4 e5 2. Nf3 Nc6",
+      [20, 20, 676, 294, 294].map(cp),
+    );
+    expect(review.moves[2]).toMatchObject({ san: "Nf3", playedBestMove: true });
+    expect(summarizeGame(review, "white").moments).toEqual([]);
+  });
+
+  it("leaves out moves that cost less than a mistake", () => {
+    const { review } = scriptedReview("1. e4 e5 2. a3 Nc6", [
+      cp(30),
+      cp(30),
+      [[cp(60), "Nf3 Nc6"]],
+      cp(10),
+      cp(10),
+    ]);
+    const summary = summarizeGame(review, null);
+    expect(summary.players.white.inaccuracies).toBe(1);
+    expect(summary.moments).toEqual([]);
+  });
+
+  it("calls a stalemate level, whoever was winning", () => {
+    const { review } = scriptedReview(
+      '[SetUp "1"]\n[FEN "7k/8/6K1/8/8/8/8/5Q2 w - - 0 1"]\n[Result "1/2-1/2"]\n\n1. Qf7 1/2-1/2',
+      [[[mate(1), "Qf8#"]]],
+    );
+    const { finalBalance, moments } = summarizeGame(review, null);
+    expect(finalBalance).toBe("level");
+    expect(moments[0]).toMatchObject({ before: "white", after: "level" });
+    expect(describeKeyMoment(moments[0])).toBe(
+      "White was clearly better. After this, neither side was.",
     );
   });
 
@@ -208,6 +260,23 @@ describe("what each player's mistakes had in common", () => {
     expect(players.black.themes).toEqual([
       { theme: "allowed-mate", plies: [10] },
     ]);
+  });
+
+  it("counts a move once, under the label the review shows for it", () => {
+    // 28. hxg3 is a Miss, and by its cost it would be a Blunder as well.
+    const { review } = scriptedReview(MISSED_MATE, MISSED_MATE_SCRIPT);
+    expect(review.moves[0]).toMatchObject({
+      classification: { classification: "blunder" },
+      specialClassification: { classification: "miss" },
+    });
+    const { white } = summarizeGame(review, null).players;
+    expect(white).toMatchObject({
+      inaccuracies: 0,
+      mistakes: 0,
+      blunders: 0,
+      misses: 1,
+      themes: [{ theme: "missed-mate", plies: [review.moves[0].ply] }],
+    });
   });
 });
 

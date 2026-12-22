@@ -1,40 +1,57 @@
 /** One or more tag pairs, such as `[White "Alice"]`, opening a line. */
 const LEADING_TAGS = /^\s*(?:\[\s*\w+\s+"(?:[^"\\]|\\.)*"\s*\]\s*)+/;
 
+/** Every game ends in one of these, with or without tags before it. */
+const FINAL_RESULT = /(?:^|\s)(?:1-0|0-1|1\/2-1\/2|\*)\s*$/;
+const LEADING_MOVE_NUMBER = /^\s*\d+\s*\./;
+
 /**
- * Tells whether a brace comment is still open at the end of a line of moves.
- * Braces do not nest, and a semicolon outside them hides the rest of the line.
+ * Takes the comments out of a line of moves. Braces do not nest and may span
+ * lines, and a semicolon outside them hides the rest of the line.
  */
-function endsInComment(line: string, inComment: boolean): boolean {
+function withoutComments(
+  line: string,
+  inComment: boolean,
+): { moves: string; inComment: boolean } {
+  let moves = "";
   let open = inComment;
   for (const character of line) {
     if (open) open = character !== "}";
     else if (character === "{") open = true;
-    else if (character === ";") return false;
+    else if (character === ";") break;
+    else moves += character;
   }
-  return open;
+  return { moves, inComment: open };
 }
 
 /**
  * Splits a file or paste into its games without judging any of them, so one
  * broken game does not cost the others. A game starts wherever tags follow
- * moves; the text of each game is returned untouched.
+ * moves, or move numbers follow a result; the text of each game is returned
+ * untouched.
  */
 export function splitPgn(text: string): string[] {
   const starts = [0];
   let hasMoves = false;
+  let finished = false;
   let inComment = false;
   let offset = 0;
   for (const line of text.split("\n")) {
     const tags = inComment ? null : LEADING_TAGS.exec(line);
-    if (tags && hasMoves) {
+    const anotherGame = tags
+      ? hasMoves
+      : finished && !inComment && LEADING_MOVE_NUMBER.test(line);
+    if (anotherGame) {
       starts.push(offset);
       hasMoves = false;
+      finished = false;
     }
-    const moves = tags ? line.slice(tags[0].length) : line;
-    if (moves.trim()) {
+    const rest = tags ? line.slice(tags[0].length) : line;
+    if (rest.trim()) {
       hasMoves = true;
-      inComment = endsInComment(moves, inComment);
+      const read = withoutComments(rest, inComment);
+      inComment = read.inComment;
+      if (read.moves.trim()) finished = FINAL_RESULT.test(read.moves);
     }
     offset += line.length + 1;
   }

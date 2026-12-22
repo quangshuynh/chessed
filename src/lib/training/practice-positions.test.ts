@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { EngineEvaluation } from "@/lib/review/interfaces";
 import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
 
 import {
@@ -135,12 +136,30 @@ describe("selecting practice positions", () => {
     ]);
   });
 
-  it("does not turn an already lost position into an exercise", () => {
-    const { review } = scriptedReview(
-      `[SetUp "1"]\n[FEN "7k/8/8/8/8/6q1/7r/K7 w - - 0 1"]\n\n1. Kb1 Qg1# *`,
-      [[[cp(-3000), "Kb1 Qg1#"]], mate(-1)],
-    );
-    expect(selectPracticePositions(review, "white")).toEqual([]);
+  it("offers only positions where the game was still open", () => {
+    const offered = (best: EngineEvaluation, after: EngineEvaluation) =>
+      selectPracticePositions(
+        scriptedReview("1. e4 e5 2. Ke2 d5 *", [
+          cp(30),
+          cp(30),
+          [
+            [best, "Nf3 Nc6"],
+            [cp(-2000), "Nc3 Nf6"],
+          ],
+          after,
+          after,
+        ]).review,
+        "white",
+      ).length;
+    // Lost with every move.
+    expect(offered(cp(-400), cp(-900))).toBe(0);
+    expect(offered(cp(-400), mate(-2))).toBe(0);
+    expect(offered(cp(-390), cp(-900))).toBe(1);
+    // Won all the same, unless a quick mate was there.
+    expect(offered(cp(1500), cp(400))).toBe(0);
+    expect(offered(mate(4), cp(400))).toBe(0);
+    expect(offered(cp(1500), cp(390))).toBe(1);
+    expect(offered(mate(3), cp(400))).toBe(1);
   });
 
   it("never asks for a move the player was forced to make", () => {
@@ -193,11 +212,11 @@ describe("selecting practice positions", () => {
       `[SetUp "1"]\n[FEN "4k3/3p4/8/4P3/8/8/8/4K2R b K - 0 23"]\n\n23... d5 24. exd6 *`,
       [
         [
-          [cp(500), "Ke7 Rh7"],
-          [cp(520), "Kf7 Rh7+"],
+          [cp(150), "Ke7 Rh7"],
+          [cp(170), "Kf7 Rh7+"],
         ],
-        cp(900),
-        cp(900),
+        cp(500),
+        cp(500),
       ],
     );
     const [position] = selectPracticePositions(review, "black");

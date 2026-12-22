@@ -214,6 +214,31 @@ describe("review summary for the library", () => {
     expect(summary.black.accuracy).toBe(review.accuracy.black.value);
   });
 
+  it("counts a move once, under the label the review shows for it", () => {
+    const missed = scriptedReview(
+      '[SetUp "1"]\n[FEN "4r1k1/3Q2pp/1p2p1b1/3p2q1/P3p3/BP4b1/6PP/5R1K w - - 0 28"]\n\n28. hxg3 Qh5+ *',
+      [
+        [
+          [mate(2), "Qxe8+"],
+          [mate(3), "Qxe6+"],
+          [cp(300), "Bd6"],
+        ],
+        cp(-366),
+        cp(-366),
+      ],
+    );
+    const { white } = summarizeReview({
+      review: missed.review,
+      analysis: encode(),
+    });
+    expect(white).toMatchObject({
+      inaccuracies: 0,
+      mistakes: 0,
+      blunders: 0,
+      misses: 1,
+    });
+  });
+
   it("lists practice moves costliest first, as the next sitting picks them", () => {
     const { review: careless } = scriptedReview(
       "1. e4 e5 2. Ke2 d5 3. Kf3 Nf6",

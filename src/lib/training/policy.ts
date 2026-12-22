@@ -1,4 +1,5 @@
 import { ORDINARY_CLASSIFICATION_THRESHOLDS } from "@/lib/review/classification";
+import { EXPLANATION_STATE_BOUNDS_CENTIPAWNS } from "@/lib/review/move-explanation";
 
 export const TRAINING_METHODOLOGY_VERSION = "chessed-training-v1";
 
@@ -14,6 +15,12 @@ export const TRAINING_POLICY = {
    */
   acceptedOutcomeCost:
     ORDINARY_CLASSIFICATION_THRESHOLDS.inaccuracyMinimumOutcomeDrop,
+  /**
+   * From here on a review calls a position winning or losing. A game that is
+   * lost with every move, or still won after the one played, has nothing worth
+   * finding, and an answer that keeps it won is good enough.
+   */
+  decidedCentipawns: EXPLANATION_STATE_BOUNDS_CENTIPAWNS.decisive,
   /**
    * A missed mate this short is always an exercise, and only a forced mate
    * solves it, even though other moves may still be completely winning.

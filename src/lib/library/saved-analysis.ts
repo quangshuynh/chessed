@@ -9,6 +9,7 @@ import {
   EVALUATION_TRACE_VERSION,
   toEvaluationTrace,
 } from "@/lib/review/evaluation-graph";
+import { countMistakes } from "@/lib/review/game-summary";
 import {
   buildWholeGameReview,
   REVIEW_METHODOLOGY_VERSION,
@@ -162,25 +163,13 @@ function summarizePlayer(
   review: WholeGameReview,
   color: PlayerColor,
 ): SavedPlayerReview {
-  const moves = review.moves.filter((move) => move.player === color);
-  const classified = (classification: string) =>
-    moves.filter(
-      (move) =>
-        move.classification.status === "classified" &&
-        move.classification.classification === classification,
-    ).length;
   const practicePlies = (includeInaccuracies: boolean) =>
     practicePliesByCost(
       selectPracticePositions(review, color, { includeInaccuracies }),
     );
   return {
     accuracy: review.accuracy[color].value,
-    inaccuracies: classified("inaccuracy"),
-    mistakes: classified("mistake"),
-    blunders: classified("blunder"),
-    misses: moves.filter(
-      (move) => move.specialClassification?.classification === "miss",
-    ).length,
+    ...countMistakes(review.moves, color),
     practicePlies: {
       mistakes: practicePlies(false),
       withInaccuracies: practicePlies(true),

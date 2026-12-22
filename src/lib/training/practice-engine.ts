@@ -7,6 +7,7 @@ import {
   judgeWithoutCheck,
   type AttemptJudgement,
 } from "./judge-attempt";
+import { bestLine } from "./judged-line";
 import { TRAINING_POLICY } from "./policy";
 import type { PracticePosition } from "./practice-positions";
 
@@ -17,8 +18,15 @@ export interface ExploredEvaluation {
 }
 
 export interface PracticeEngine {
-  /** Starts loading early, so the first unclear answer waits less. */
-  prepare(fen: string): void;
+  /**
+   * Takes a deeper look at an exercise before anybody has solved it. Resolves
+   * to the judgement that withdraws it, or to null when it stands or the engine
+   * cannot tell.
+   */
+  reconsider(
+    position: PracticePosition,
+    signal?: AbortSignal,
+  ): Promise<AttemptJudgement | null>;
   judge(input: {
     position: PracticePosition;
     attemptUci: string;
@@ -48,15 +56,31 @@ export function createPracticeEngine(options: {
     return analyzer;
   }
 
+  async function check(
+    position: PracticePosition,
+    attemptUci: string,
+    signal?: AbortSignal,
+  ): Promise<AttemptJudgement | null> {
+    const key = `${position.move.fenBefore}|${attemptUci}`;
+    const known = judgements.get(key);
+    if (known) return known;
+    const analysis = await engine().analyzePosition({
+      ...attemptCheckRequest(position, attemptUci),
+      signal,
+    });
+    const judgement = judgeFromCheck({ position, attemptUci, analysis });
+    if (judgement) judgements.set(key, judgement);
+    return judgement;
+  }
+
   return {
-    prepare(fen) {
-      if (disposed || analyzer) return;
+    async reconsider(position, signal) {
       try {
-        engine()
-          .analyzePosition({ fen, limit: { kind: "depth", value: 1 } })
-          .catch(() => undefined);
+        const { moveUci } = bestLine(position.move);
+        const judgement = await check(position, moveUci, signal);
+        return judgement?.verdict === "disputed" ? judgement : null;
       } catch {
-        // No engine for now. The answer that needs one will try again.
+        return null;
       }
     },
 
@@ -67,19 +91,9 @@ export function createPracticeEngine(options: {
         earlierPositions,
       });
       if (settled) return settled;
-      const key = `${position.move.fenBefore}|${attemptUci}`;
-      const known = judgements.get(key);
-      if (known) return known;
       try {
-        const analysis = await engine().analyzePosition({
-          ...attemptCheckRequest(position, attemptUci),
-          signal,
-        });
-        const judgement = judgeFromCheck({ position, attemptUci, analysis });
-        if (judgement) {
-          judgements.set(key, judgement);
-          return judgement;
-        }
+        const judgement = await check(position, attemptUci, signal);
+        if (judgement) return judgement;
       } catch (error) {
         if (signal?.aborted || disposed) throw error;
       }

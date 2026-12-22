@@ -33,6 +33,7 @@ export function usePracticeSession(options: {
   const reportedRef = useRef(0);
   const { attemptUci, index, positions, results, step } = session;
   const finished = step === "finished";
+  const open = !finished && results[index] === null;
 
   // The engine lives exactly as long as there is something to judge.
   useEffect(() => {
@@ -42,12 +43,26 @@ export function usePracticeSession(options: {
         analyzerFactory({ onLoading: (share) => setEngineLoading(share < 1) }),
     });
     engineRef.current = engine;
-    engine.prepare(positions[0].move.fenBefore);
     return () => {
       engineRef.current = null;
       engine.dispose();
     };
-  }, [analyzerFactory, finished, positions]);
+  }, [analyzerFactory, finished]);
+
+  // Exercises come from the review's quick search. While the player thinks, a
+  // deeper one takes back those with nothing to find after all.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!open || !engine) return;
+    const controller = new AbortController();
+    void engine
+      .reconsider(positions[index], controller.signal)
+      .then((judgement) => {
+        if (!judgement || controller.signal.aborted) return;
+        dispatch({ type: "withdrawn", index, judgement });
+      });
+    return () => controller.abort();
+  }, [index, open, positions]);
 
   useEffect(() => {
     const engine = engineRef.current;

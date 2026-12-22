@@ -8,6 +8,7 @@ import {
   type ExplanationReason,
 } from "@/lib/review/move-explanation";
 import type { PlayerColor } from "@/lib/review/move-quality";
+import { shownLabel, type ShownLabel } from "@/lib/review/shown-label";
 
 /**
  * What a finished review says about the game as a whole.
@@ -46,11 +47,15 @@ export type MistakeTheme =
   | "missed-forcing-line"
   | "gave-ground";
 
-export interface PlayerSummary {
+/** How often a player's moves were shown under each of these labels. */
+export interface MistakeCounts {
   inaccuracies: number;
   mistakes: number;
   blunders: number;
   misses: number;
+}
+
+export interface PlayerSummary extends MistakeCounts {
   /** Mistakes, blunders, and misses by what the evidence shows, most first. */
   themes: { theme: MistakeTheme; plies: number[] }[];
 }
@@ -111,7 +116,10 @@ function keyMoments(
     const accuracy = scoreMoveAccuracy(move);
     const before = balanceBefore(move);
     const after = balances[index];
+    // The engine's own first choice can lose expectation too, when the search
+    // before it was too hopeful. That says nothing about the move.
     if (
+      move.playedBestMove === true ||
       accuracy.status !== "scored" ||
       accuracy.outcomeDrop <
         ORDINARY_CLASSIFICATION_THRESHOLDS.mistakeMinimumOutcomeDrop ||
@@ -173,28 +181,38 @@ export function groupByTheme(
     .sort((left, right) => right.plies.length - left.plies.length);
 }
 
+export function countMistakes(
+  moves: readonly ReviewMove[],
+  player: PlayerColor,
+): MistakeCounts {
+  const labels = moves.filter((move) => move.player === player).map(shownLabel);
+  const count = (label: ShownLabel) =>
+    labels.filter((shown) => shown === label).length;
+  return {
+    inaccuracies: count("inaccuracy"),
+    mistakes: count("mistake"),
+    blunders: count("blunder"),
+    misses: count("miss"),
+  };
+}
+
+const FLAGGED: ReadonlySet<ShownLabel | null> = new Set([
+  "mistake",
+  "blunder",
+  "miss",
+]);
+
 function summarizePlayer(
   moves: readonly ReviewMove[],
   player: PlayerColor,
 ): PlayerSummary {
-  const own = moves.filter((move) => move.player === player);
-  const classified = (...labels: string[]) =>
-    own.filter(
-      ({ classification }) =>
-        classification.status === "classified" &&
-        labels.includes(classification.classification),
-    );
-  const missed = own.filter(
-    ({ specialClassification }) =>
-      specialClassification?.classification === "miss",
-  );
-  const flagged = new Set([...classified("mistake", "blunder"), ...missed]);
   return {
-    inaccuracies: classified("inaccuracy").length,
-    mistakes: classified("mistake").length,
-    blunders: classified("blunder").length,
-    misses: missed.length,
-    themes: groupByTheme(own.filter((move) => flagged.has(move))),
+    ...countMistakes(moves, player),
+    themes: groupByTheme(
+      moves.filter(
+        (move) => move.player === player && FLAGGED.has(shownLabel(move)),
+      ),
+    ),
   };
 }
 

@@ -80,8 +80,8 @@ const { game: parsed, review } = scriptedReview(PGN, [
   cp(700),
   cp(700),
   cp(700),
-  [[cp(690), "Nc3 d5"]],
-  [[cp(520), "Qxe4+ Kd1"]],
+  [[cp(300), "Nc3 d5"]],
+  [[cp(235), "Qxe4+ Kd1"]],
   cp(900),
 ]);
 const FEN = parsed.positions[3];
@@ -106,12 +106,24 @@ async function reviewedGame(library: GameLibrary, player?: string) {
 
 type Ranking = Record<string, number>;
 
+/** A deeper look that agrees with the review about every mistake. */
+const CONFIRMED: Ranking = {
+  [uciLine(FEN, "Nc6")[0]]: -20,
+  [uciLine(FEN, "g6")[0]]: 700,
+  [uciLine(SECOND_FEN, "Qxe4+")[0]]: 235,
+  [uciLine(SECOND_FEN, "Kd8")[0]]: 900,
+  [uciLine(parsed.positions[8], "Nc3")[0]]: 300,
+  [uciLine(parsed.positions[8], "a3")[0]]: 235,
+};
+
 /** An engine that ranks exactly the moves it is asked about. */
-function rankingEngine(ranking: Ranking) {
+function rankingEngine(changes: Ranking) {
+  const ranking = { ...CONFIRMED, ...changes };
   const analyzePosition = vi.fn(
     async (request: PositionAnalysisRequest): Promise<PositionAnalysis> => {
+      const better = request.fen.split(" ")[1] === "w" ? -1 : 1;
       const moves = (request as { searchMoves?: string[] }).searchMoves ?? [
-        Object.keys(ranking)[0],
+        Object.keys(changes)[0],
       ];
       const candidates = moves
         .map((moveUci) => ({
@@ -120,9 +132,9 @@ function rankingEngine(ranking: Ranking) {
           principalVariationUci: [moveUci],
         }))
         .sort(
-          // Black is always the one to move in these positions.
           (left, right) =>
-            (ranking[left.moveUci] ?? 0) - (ranking[right.moveUci] ?? 0),
+            better *
+            ((ranking[left.moveUci] ?? 0) - (ranking[right.moveUci] ?? 0)),
         )
         .map((candidate, index) => ({ rank: index + 1, ...candidate }));
       return {
@@ -210,12 +222,13 @@ describe("a practice position", () => {
     const lines = screen.getByRole("region", { name: "Explore the lines" });
     expect(within(lines).getByRole("button", { name: "2... g6" })).toBeTruthy();
     expect(board().dataset.position).toContain("2n5");
-    // The finished review already settles this one.
+    // The finished review already settles this one. The engine was only asked
+    // whether the exercise itself stands up to a closer look.
     expect(
-      engine.analyzePosition.mock.calls.filter(
-        ([request]) => "searchMoves" in request,
+      engine.analyzePosition.mock.calls.map(
+        ([request]) => (request as { searchMoves?: string[] }).searchMoves,
       ),
-    ).toEqual([]);
+    ).toEqual([[uciLine(FEN, "Nc6")[0], uciLine(FEN, "g6")[0]]]);
     expect(await outcomes(library, id)).toEqual({
       4: { status: "solved", attempts: 1 },
     });
@@ -330,6 +343,54 @@ describe("a practice position", () => {
   });
 });
 
+describe("a mistake that a closer look does not confirm", () => {
+  const holdsUp = { [uciLine(FEN, "g6")[0]]: -15 };
+
+  it("is taken back before the player spends time on it", async () => {
+    const library = createLibrary();
+    const id = await reviewedGame(library, "Bob");
+    open(library, id, { engine: rankingEngine(holdsUp) });
+    await waitFor(() => expect(message()).toMatch(/does not count/));
+    expect(message()).toMatch(/Nc6 is no real improvement on the game move/);
+    // Both moves can be compared, and no answer is put in the player's mouth.
+    const lines = screen.getByRole("region", { name: "Explore the lines" });
+    expect(within(lines).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(lines).queryByText("Your move")).toBeNull();
+    expect(board().dataset.position).toBe(FEN);
+    await waitFor(async () =>
+      expect(await outcomes(library, id)).toEqual({
+        4: { status: "disputed", attempts: 0 },
+      }),
+    );
+    await press("Next position");
+    expect(board().dataset.position).toBe(SECOND_FEN);
+    expect(message()).toMatch(/Black to move/);
+  });
+
+  it("still counts for a player who solved it first", async () => {
+    const library = createLibrary();
+    const id = await reviewedGame(library, "Bob");
+    const { analyzePosition } = rankingEngine(holdsUp);
+    const looking = Promise.withResolvers<void>();
+    open(library, id, {
+      engine: {
+        analyzePosition: async (request) => {
+          await looking.promise;
+          return analyzePosition(request);
+        },
+        dispose: vi.fn(),
+      },
+    });
+    await answer("Nc6");
+    await waitFor(() => expect(message()).toMatch(/Best move/));
+    await act(async () => looking.resolve());
+    expect(message()).toMatch(/Best move/);
+    expect(await outcomes(library, id)).toEqual({
+      4: { status: "solved", attempts: 1 },
+    });
+  });
+});
+
 describe("while Stockfish is still loading", () => {
   it("says what a slow check is waiting for", async () => {
     const library = createLibrary();
@@ -406,6 +467,26 @@ describe("a practice session", () => {
       (await screen.findByRole("heading", { level: 1 })).textContent,
     ).toMatch(/1 of 1/);
     expect(await button("Practice all 2 again")).toBeTruthy();
+  });
+
+  it("says how each position was solved", async () => {
+    const library = createLibrary();
+    const id = await reviewedGame(library, "Bob");
+    open(library, id);
+    await answer("g6");
+    await press("Try again");
+    await answer("Nc6");
+    await press("Next position");
+    await press("Hint");
+    await answer("Qxe4");
+    await press("Finish");
+    await screen.findByRole("heading", { name: "2 of 2 solved" });
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual([
+      expect.stringMatching(/Solved on the second try$/),
+      expect.stringMatching(/Solved with a hint$/),
+    ]);
   });
 
   it("says at the end when the results are not kept", async () => {

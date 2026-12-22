@@ -96,7 +96,8 @@ function feedbackFor(
 
 /** The lines behind a finished position, opened where they say the most. */
 function startExploring(position: PracticePosition, session: PracticeSession) {
-  const lines = practiceLines(position, session.judgement);
+  const { attemptUci, judgement, step } = session;
+  const lines = practiceLines(position, judgement, attemptUci);
   return {
     lines,
     start: exploreLines(
@@ -107,7 +108,7 @@ function startExploring(position: PracticePosition, session: PracticeSession) {
           line.lineUci.slice(0, SHOWN_LINE_MOVES),
         ]),
       ),
-      session.step === "answered" && session.judgement
+      step === "answered" && attemptUci
         ? {
             line: lines.some(({ id }) => id === "attempt") ? "attempt" : "game",
             index: 1,
@@ -358,7 +359,7 @@ export function PracticeSitting({
                     <button
                       type="button"
                       className="button"
-                      onClick={() => dispatch({ type: "withdraw" })}
+                      onClick={() => dispatch({ type: "take-back" })}
                     >
                       Take back
                     </button>

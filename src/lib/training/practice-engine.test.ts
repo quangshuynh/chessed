@@ -182,16 +182,36 @@ describe("practice engine", () => {
     });
   });
 
-  it("can start loading ahead of the first answer, once", async () => {
-    const { engine, analyzePosition, analyzerFactory } = setUp(async () => {
+  it("withdraws a position whose mistake does not stand up to a deeper look", async () => {
+    const scores = { [uci("Bc4")]: 20, [uci("h4")]: 15 };
+    const { engine, analyzePosition } = setUp(ranking(scores));
+    await expect(engine.reconsider(position)).resolves.toMatchObject({
+      verdict: "disputed",
+      best: { moveUci: uci("Bc4"), evaluation: cp(20) },
+      game: { moveUci: uci("h4"), evaluation: cp(15) },
+    });
+    expect(analyzePosition.mock.calls[0][0]).toMatchObject({
+      fen,
+      limit: { kind: "depth", value: 16 },
+      searchMoves: [uci("Bc4"), uci("h4")],
+      independent: true,
+    });
+    // Asked once per position, however often it comes up.
+    await engine.reconsider(position);
+    expect(analyzePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a position whose mistake stands, or that it cannot look at", async () => {
+    await expect(setUp(CLOSE).engine.reconsider(position)).resolves.toBeNull();
+    const partial = setUp(async (request) => {
+      const complete = await CLOSE(request);
+      return { ...complete, candidates: complete.candidates!.slice(0, 1) };
+    });
+    await expect(partial.engine.reconsider(position)).resolves.toBeNull();
+    const broken = setUp(async () => {
       throw new Error("The engine could not start.");
     });
-    engine.prepare(fen);
-    engine.prepare(fen);
-    // A failed warm-up is not an unhandled rejection; the next check decides.
-    await Promise.resolve();
-    expect(analyzerFactory).toHaveBeenCalledTimes(1);
-    expect(analyzePosition).toHaveBeenCalledTimes(1);
+    await expect(broken.engine.reconsider(position)).resolves.toBeNull();
   });
 
   it("survives a browser that cannot create an engine at all", async () => {
@@ -200,7 +220,7 @@ describe("practice engine", () => {
         throw new Error("Workers are blocked here.");
       },
     });
-    expect(() => engine.prepare(fen)).not.toThrow();
+    await expect(engine.reconsider(position)).resolves.toBeNull();
     await expect(engine.judge(answer("a3"))).resolves.toMatchObject({
       verdict: "inconclusive",
       basis: "review",
@@ -214,7 +234,7 @@ describe("practice engine", () => {
     engine.dispose();
     engine.dispose();
     expect(dispose).toHaveBeenCalledTimes(1);
-    engine.prepare(fen);
+    await expect(engine.reconsider(position)).resolves.toBeNull();
     await expect(engine.judge(answer("Nc3"))).rejects.toMatchObject({
       name: "AbortError",
     });

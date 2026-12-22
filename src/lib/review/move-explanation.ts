@@ -9,6 +9,7 @@ import {
 } from "@/lib/chess/material";
 import { formatPrincipalVariation, uciMoveToSan } from "@/lib/chess/notation";
 import type { OrdinaryMoveClassification } from "@/lib/review/classification";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
 import type { ReviewMove } from "@/lib/review/game-review";
 import type { EngineEvaluation, TerminalReason } from "@/lib/review/interfaces";
 import type {
@@ -472,17 +473,6 @@ function pawns(centipawns: number): string {
   return (centipawns / 100).toFixed(2);
 }
 
-function signedEvaluation(evaluation: EngineEvaluation): string {
-  if (evaluation.kind === "mate") {
-    return evaluation.moves < 0
-      ? `-M${Math.abs(evaluation.moves)}`
-      : `M${evaluation.moves}`;
-  }
-  if (evaluation.value === 0) return "0.00";
-  const value = evaluation.value / 100;
-  return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
-}
-
 const STATE_PHRASES: Record<ExplanationPositionState, string> = {
   "roughly-equal": "roughly equal",
   "slight-advantage": "slightly better for the player",
@@ -507,14 +497,18 @@ const TERMINAL_SUMMARIES: Record<TerminalReason, string> = {
 };
 
 function bestMoveDetail(facts: ExplanationFacts, lead: string): string | null {
+  // Its own first choice can still look bad to the search after it.
+  if (facts.playedBestMove === true) {
+    return "It was still the engine's top choice.";
+  }
   return facts.bestMoveSan ? `${lead} ${facts.bestMoveSan}.` : null;
 }
 
 function evaluationDetail(facts: ExplanationFacts): string | null {
   if (!facts.evaluationBefore || !facts.evaluationAfter) return null;
-  return `The position moves from ${signedEvaluation(
+  return `The position moves from ${formatEvaluation(
     facts.evaluationBefore,
-  )} to ${signedEvaluation(facts.evaluationAfter)}.`;
+  )} to ${formatEvaluation(facts.evaluationAfter)}.`;
 }
 
 function centipawnDifferenceDetail(facts: ExplanationFacts): string | null {
@@ -551,7 +545,7 @@ function materialLossSummary(facts: ExplanationFacts): string {
   ) {
     return `This move loses a ${PIECE_NAMES[material.replyCapturedPiece]}.`;
   }
-  return `This move loses ${lost} points of material.`;
+  return `This move loses ${lost} points of material in the analyzed line.`;
 }
 
 function missedMaterialDetail(facts: ExplanationFacts): string | null {
@@ -561,8 +555,8 @@ function missedMaterialDetail(facts: ExplanationFacts): string | null {
   if (gain <= 0) return null;
   const lead = facts.bestMoveSan
     ? `Best was ${facts.bestMoveSan}, winning`
-    : "The analyzed line wins";
-  return `${lead} ${gain} points of material.`;
+    : "A better move wins";
+  return `${lead} ${gain} points of material in the analyzed line.`;
 }
 
 function sacrificeDetail(facts: ExplanationFacts): string | null {
@@ -634,7 +628,7 @@ export function formatExplanation(
         summary: TERMINAL_SUMMARIES[facts.terminal?.reason ?? "draw"],
         details: compact([
           facts.evaluationBefore
-            ? `The position was ${signedEvaluation(
+            ? `The position was ${formatEvaluation(
                 facts.evaluationBefore,
               )} before the move.`
             : null,

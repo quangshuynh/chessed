@@ -5,6 +5,7 @@ import { PracticeLink } from "@/components/practice/practice-link";
 import type { PracticeProgress } from "@/lib/library/library-query";
 import type { SavedGame } from "@/lib/library/saved-game";
 import { formatGraphPositionLabel } from "@/lib/review/evaluation-graph";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import {
   describeEvidence,
@@ -21,11 +22,7 @@ import {
 } from "@/lib/training/recommendation";
 
 import styles from "./game-summary.module.css";
-import {
-  formatAccuracy,
-  formatEvaluation,
-  formatTerminalReason,
-} from "./review-format";
+import { formatAccuracy, formatTerminalReason } from "./review-format";
 
 const SIDES: readonly PlayerColor[] = ["white", "black"];
 const COLOR_NAMES: Record<PlayerColor, string> = {

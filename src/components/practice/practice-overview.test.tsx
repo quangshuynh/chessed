@@ -61,11 +61,11 @@ const ROOK = {
     cp(30),
     cp(-20),
     [[cp(-20), "Nc6 Bc4 g6"]] as const,
-    cp(700),
-    cp(700),
-    [[cp(700), "Qxh8 Nf6"]] as const,
-    cp(560),
-    cp(560),
+    cp(330),
+    cp(330),
+    [[cp(330), "Qxh8 Nf6"]] as const,
+    cp(260),
+    cp(260),
   ],
 };
 /** Two blunders by White and none by Black. */

@@ -31,6 +31,7 @@ function judged(verdict: AttemptVerdict): AttemptJudgement {
   const line = {
     moveUci: "g1f3",
     evaluation: cp(0),
+    depth: 16,
     ending: null,
     lineUci: [],
   };
@@ -41,7 +42,8 @@ function judged(verdict: AttemptVerdict): AttemptJudgement {
     depth: 16,
     cost: 0,
     attempt: line,
-    reference: line,
+    best: line,
+    strongest: line,
     game: line,
   };
 }
@@ -124,6 +126,33 @@ describe("practice session", () => {
     expect(run(session, { type: "next" }).index).toBe(1);
   });
 
+  it("withdraws a position before anybody has to solve it", () => {
+    const withdraw = (session: PracticeSession, index = 0) =>
+      run(session, {
+        type: "withdrawn",
+        index,
+        judgement: judged("disputed"),
+      });
+    const done = {
+      step: "answered",
+      attemptUci: null,
+      judgement: { verdict: "disputed" },
+    };
+    expect(withdraw(fresh())).toMatchObject(done);
+    expect(withdraw(fresh()).results[0]).toEqual({
+      status: "disputed",
+      attempts: 0,
+    });
+    // Also while an answer is being checked, or after one that fell short.
+    const checking = run(fresh(), { type: "attempt", uci: "g1f3" });
+    expect(withdraw(checking)).toMatchObject(done);
+    expect(withdraw(answer(fresh(), "rejected"))).toMatchObject(done);
+    // Not once the player is done with it, and never for another position.
+    const solved = answer(fresh(), "solved");
+    expect(withdraw(solved)).toEqual(solved);
+    expect(withdraw(fresh(), 1)).toEqual(fresh());
+  });
+
   it("reveals the solution once and keeps that on record", () => {
     const revealed = run(answer(fresh(), "rejected"), { type: "reveal" });
     expect(revealed).toMatchObject({ step: "revealed", index: 0 });
@@ -174,7 +203,7 @@ describe("practice session", () => {
     const other = run(
       fresh(),
       { type: "attempt", uci: "g1f3" },
-      { type: "withdraw" },
+      { type: "take-back" },
       { type: "attempt", uci: "b1c3" },
     );
     expect(run(other, late)).toEqual(other);
@@ -184,7 +213,7 @@ describe("practice session", () => {
     const session = run(
       fresh(),
       { type: "attempt", uci: "g1f3" },
-      { type: "withdraw" },
+      { type: "take-back" },
     );
     expect(session).toEqual(fresh());
   });

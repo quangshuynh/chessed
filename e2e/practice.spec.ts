@@ -100,7 +100,7 @@ test("a player works through the mistakes of a saved game", async ({
     const results = page.locator("[data-result]");
     await expect(results).toHaveCount(2);
     await expect(results.nth(0)).toContainText("15... Nh5");
-    await expect(results.nth(0)).toContainText("Solved with help");
+    await expect(results.nth(0)).toContainText("Solved on try 3");
     await expect(results.nth(1)).toContainText("17... Qf7");
     await expect(results.nth(1)).toContainText("Solved on the first try");
     await expect.poll(() => stockfishWorkerCount(page)).toBe(0);

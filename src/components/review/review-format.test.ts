@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import type { OrdinaryMoveClassification } from "@/lib/review/classification";
 import type { EvaluationGraphPoint } from "@/lib/review/evaluation-graph";
+import type { ReviewMove } from "@/lib/review/game-review";
 
 import {
   formatAccuracy,
   formatAccuracyCoverage,
-  formatClassification,
-  formatEvaluation,
   formatGraphPointValue,
-  formatSpecialClassification,
+  moveLabel,
 } from "./review-format";
 
 function graphPoint(
@@ -27,6 +27,9 @@ function graphPoint(
     ...overrides,
   };
 }
+
+const ordinary = (classification: OrdinaryMoveClassification) =>
+  ({ status: "classified", classification }) as ReviewMove["classification"];
 
 describe("review presentation formatting", () => {
   it.each([
@@ -56,37 +59,49 @@ describe("review presentation formatting", () => {
   });
 
   it.each([
-    [{ kind: "centipawns", perspective: "white", value: 35 } as const, "+0.35"],
-    [
-      { kind: "centipawns", perspective: "white", value: -142 } as const,
-      "-1.42",
-    ],
-    [{ kind: "centipawns", perspective: "white", value: 0 } as const, "0.00"],
-    [{ kind: "mate", perspective: "white", moves: 3 } as const, "M3"],
-    [{ kind: "mate", perspective: "white", moves: -2 } as const, "-M2"],
-  ])(
-    "formats a canonical White-relative evaluation",
-    (evaluation, expected) => {
-      expect(formatEvaluation(evaluation)).toBe(expected);
-    },
-  );
-
-  it.each([
     ["best", "Best"],
     ["good", "Good"],
     ["inaccuracy", "Inaccuracy"],
     ["mistake", "Mistake"],
     ["blunder", "Blunder"],
   ] as const)("labels the %s ordinary classification", (value, expected) => {
-    expect(formatClassification(value)).toBe(expected);
+    expect(
+      moveLabel({
+        classification: ordinary(value),
+        specialClassification: null,
+      }).text,
+    ).toBe(expected);
   });
 
   it.each([
     ["great", "Great"],
     ["brilliant", "Brilliant"],
     ["miss", "Miss"],
-  ] as const)("labels the %s special classification", (value, expected) => {
-    expect(formatSpecialClassification(value)).toBe(expected);
+  ] as const)(
+    "shows the %s label instead of the ordinary one",
+    (value, expected) => {
+      const specialClassification = {
+        classification: value,
+      } as ReviewMove["specialClassification"];
+      expect(
+        moveLabel({
+          classification: ordinary("blunder"),
+          specialClassification,
+        }),
+      ).toEqual({ key: value, text: expected });
+    },
+  );
+
+  it("admits that a move without evidence has no label", () => {
+    expect(
+      moveLabel({
+        classification: {
+          status: "unavailable",
+          reason: "missing-after-analysis",
+        },
+        specialClassification: null,
+      }),
+    ).toEqual({ key: "unavailable", text: "Unavailable" });
   });
 
   it("reports a graph point's semantic value, never its bounded plot value", () => {
@@ -134,24 +149,5 @@ describe("review presentation formatting", () => {
       ),
     ).toBe("Draw by threefold repetition");
     expect(formatGraphPointValue(graphPoint({}))).toBe("Unavailable");
-  });
-});
-
-describe("report wording parity", () => {
-  it("exports evaluations with exactly the wording the review UI shows", async () => {
-    const { formatReportEvaluation } =
-      await import("@/lib/review/markdown-report");
-    for (const evaluation of [
-      { kind: "centipawns", perspective: "white", value: 0 },
-      { kind: "centipawns", perspective: "white", value: 5 },
-      { kind: "centipawns", perspective: "white", value: -142 },
-      { kind: "centipawns", perspective: "white", value: 1234 },
-      { kind: "mate", perspective: "white", moves: 3 },
-      { kind: "mate", perspective: "white", moves: -1 },
-    ] as const) {
-      expect(formatReportEvaluation(evaluation)).toBe(
-        formatEvaluation(evaluation),
-      );
-    }
   });
 });

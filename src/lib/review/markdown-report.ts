@@ -1,12 +1,12 @@
 import { uciMoveToSan } from "@/lib/chess/notation";
 import type { OrdinaryMoveClassification } from "@/lib/review/classification";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
 import type {
   ReviewMove,
   ReviewPlayerMetadata,
   WholeGameReview,
 } from "@/lib/review/game-review";
 import type {
-  EngineEvaluation,
   GamePositionAnalysis,
   TerminalReason,
 } from "@/lib/review/interfaces";
@@ -133,18 +133,6 @@ function text(value: string | undefined): string {
   return recorded === undefined ? NOT_RECORDED : escapeMarkdownText(recorded);
 }
 
-/** Matches the review UI's evaluation wording; mate is never converted. */
-export function formatReportEvaluation(evaluation: EngineEvaluation): string {
-  if (evaluation.kind === "mate") {
-    return evaluation.moves < 0
-      ? `-M${Math.abs(evaluation.moves)}`
-      : `M${evaluation.moves}`;
-  }
-  if (evaluation.value === 0) return "0.00";
-  const pawns = evaluation.value / 100;
-  return `${pawns > 0 ? "+" : ""}${pawns.toFixed(2)}`;
-}
-
 function table(headers: readonly string[], rows: readonly string[][]): string {
   return [
     `| ${headers.join(" | ")} |`,
@@ -177,7 +165,7 @@ function classificationLabel(move: ReviewMove): string {
 function evaluationAfter(move: ReviewMove): string {
   if (move.terminalOutcome) return TERMINAL_LABELS[move.terminalOutcome.reason];
   return move.evaluationAfter
-    ? formatReportEvaluation(move.evaluationAfter)
+    ? formatEvaluation(move.evaluationAfter)
     : UNAVAILABLE;
 }
 
@@ -197,7 +185,7 @@ function bestMove(move: ReviewMove): string {
 function positionEvidence(position: GamePositionAnalysis | null): string {
   if (!position) return UNAVAILABLE;
   if (position.status === "terminal") return TERMINAL_LABELS[position.reason];
-  return `${formatReportEvaluation(position.analysis.evaluation)} (depth ${position.analysis.limit.achievedDepth})`;
+  return `${formatEvaluation(position.analysis.evaluation)} (depth ${position.analysis.limit.achievedDepth})`;
 }
 
 function finalPositionEvidence(review: WholeGameReview): string {
@@ -205,7 +193,7 @@ function finalPositionEvidence(review: WholeGameReview): string {
   if (!last) return positionEvidence(review.startingPosition);
   if (last.terminalOutcome) return TERMINAL_LABELS[last.terminalOutcome.reason];
   if (!last.analysisAfter) return UNAVAILABLE;
-  return `${formatReportEvaluation(last.analysisAfter.evaluation)} (depth ${last.analysisAfter.limit.achievedDepth})`;
+  return `${formatEvaluation(last.analysisAfter.evaluation)} (depth ${last.analysisAfter.limit.achievedDepth})`;
 }
 
 function accuracyRow(
@@ -281,7 +269,7 @@ export function renderReviewReport({
     code(moveLabel(move)),
     classificationLabel(move),
     move.evaluationBefore
-      ? formatReportEvaluation(move.evaluationBefore)
+      ? formatEvaluation(move.evaluationBefore)
       : UNAVAILABLE,
     evaluationAfter(move),
     loss(move),

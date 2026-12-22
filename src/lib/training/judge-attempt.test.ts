@@ -102,10 +102,35 @@ describe("judging an answer from evidence the review already has", () => {
       grade: "equivalent",
       basis: "review",
       attempt: { evaluation: cp(112) },
-      reference: { evaluation: cp(120) },
+      strongest: { evaluation: cp(120) },
     });
     expect(judgement!.cost).toBeGreaterThan(0);
     expect(judgement!.attempt.lineUci).toEqual(uciLine(openingFen, "d4 exd4"));
+  });
+
+  it("claims no deeper insight from the review's own ranking", () => {
+    // The ranking and the headline number come from two searches of the review.
+    const { position, earlier } = practice({
+      pgn: "1. e4 e5 2. Nf3 Nc6 3. h4 *",
+      script: [
+        cp(30),
+        cp(30),
+        cp(30),
+        cp(30),
+        [
+          [cp(60), "Bc4 Bc5"],
+          [cp(80), "d4 exd4"],
+        ],
+        cp(-90),
+      ],
+    });
+    expect(
+      judgeFromReview({
+        position,
+        attemptUci: uci(position.move.fenBefore, "d4"),
+        earlierPositions: earlier,
+      }),
+    ).toMatchObject({ verdict: "solved", grade: "equivalent" });
   });
 
   it("recognizes the move that was played in the game", () => {
@@ -124,6 +149,34 @@ describe("judging an answer from evidence the review already has", () => {
 
   it("asks for a check when the review never ranked the move", () => {
     expect(judgeOpening("a3")).toBeNull();
+  });
+
+  it.each([
+    ["a little too much", [cp(120), cp(40)], cp(-60)],
+    ["enough to win, or just short of it", [cp(900), cp(410)], cp(-60)],
+    ["enough to win, or just short of it", [cp(900), cp(390)], cp(-60)],
+  ])("asks for a check when it gave up %s", (_, [best, ranked], after) => {
+    const { position, earlier } = practice({
+      pgn: "1. e4 e5 2. Nf3 Nc6 3. h4 *",
+      script: [
+        cp(30),
+        cp(30),
+        cp(30),
+        cp(30),
+        [
+          [best, "Bc4 Bc5"],
+          [ranked, "d4 exd4"],
+        ],
+        after,
+      ],
+    });
+    expect(
+      judgeFromReview({
+        position,
+        attemptUci: uci(position.move.fenBefore, "d4"),
+        earlierPositions: earlier,
+      }),
+    ).toBeNull();
   });
 
   it("rejects a ranked move that is clearly worse, without an engine", () => {
@@ -311,21 +364,42 @@ describe("judging an answer from a deeper check", () => {
   });
 
   it("credits a move the deeper check likes more than the first choice", () => {
-    expect(
+    const against = (firstChoice: number) =>
       judge(
         [
           [cp(150), "Nc3 Nf6"],
-          [cp(110), "Bc4 Bc5"],
+          [cp(firstChoice), "Bc4 Bc5"],
           [cp(-60), "h4 d5"],
         ],
         "Nc3",
-      ),
-    ).toMatchObject({
+      );
+    expect(against(110)).toMatchObject({
       verdict: "solved",
-      grade: "equivalent",
+      grade: "stronger",
       cost: 0,
-      reference: { evaluation: cp(150) },
+      best: { evaluation: cp(110) },
+      strongest: { evaluation: cp(150) },
     });
+    // Coming out a hair ahead is no reason to call it better.
+    expect(against(146)).toMatchObject({ grade: "equivalent" });
+  });
+
+  it("accepts a move that keeps the game won, whatever the best one keeps", () => {
+    const answer = (value: number) =>
+      judge(
+        [
+          [cp(900), "Bc4 Bc5"],
+          [cp(value), "a3 d5"],
+          [cp(100), "h4 d5"],
+        ],
+        "a3",
+      );
+    expect(answer(400)).toMatchObject({
+      verdict: "solved",
+      grade: "still-winning",
+    });
+    expect(answer(400)!.cost).toBeGreaterThan(0.15);
+    expect(answer(390)).toMatchObject({ verdict: "improved" });
   });
 
   it("separates a real improvement from a move that is still wrong", () => {
@@ -352,30 +426,75 @@ describe("judging an answer from a deeper check", () => {
     ).toMatchObject({ verdict: "disputed", grade: null });
   });
 
-  it("still credits a good answer to a withdrawn mistake", () => {
+  it.each([
+    ["the game move turns out best", cp(-450), cp(-148), cp(-460)],
+    ["the position is lost with every move", cp(-430), cp(-900), cp(-440)],
+    ["the best move is mated as well", mate(-9), mate(-3), mate(-9)],
+    ["the game move still wins", cp(900), cp(410), cp(890)],
+  ])(
+    "withdraws the mistake, however good the answer, when %s",
+    (_, best, game, attempt) => {
+      const value = (evaluation: EngineEvaluation) =>
+        evaluation.kind === "mate"
+          ? evaluation.moves - 100_000
+          : evaluation.value;
+      const lines: [EngineEvaluation, string][] = [
+        [best, "Bc4 Bc5"],
+        [game, "h4 d5"],
+        [attempt, "a3 d5"],
+      ];
+      expect(
+        judge(
+          lines.sort(([left], [right]) => value(right) - value(left)),
+          "a3",
+        ),
+      ).toMatchObject({ verdict: "disputed", grade: null });
+    },
+  );
+
+  it("keeps the exercise when the answer proves there was more to find", () => {
+    // The review's own choice turned out bad, and the player found better.
     expect(
       judge(
         [
-          [cp(40), "Bc4 Bc5"],
-          [cp(35), "h4 d5"],
-          [cp(32), "a3 d5"],
+          [cp(27), "a3 d5"],
+          [cp(-148), "h4 d5"],
+          [cp(-452), "Bc4 Bc5"],
         ],
         "a3",
       ),
-    ).toMatchObject({ verdict: "solved" });
+    ).toMatchObject({ verdict: "solved", grade: "stronger" });
   });
 
-  it("reaches no verdict from an incomplete check", () => {
+  it("never accepts being mated where that could be avoided", () => {
     expect(
       judge(
         [
-          [cp(120), "Bc4 Bc5"],
-          [cp(-60), "h4 d5"],
+          [cp(-380), "Bc4 Bc5"],
+          [cp(-900), "h4 d5"],
+          [mate(-6), "a3 d5"],
         ],
         "a3",
       ),
-    ).toBeNull();
+    ).toMatchObject({ verdict: "rejected" });
   });
+
+  it.each(["Bc4 Bc5", "a3 d5", "h4 d5"])(
+    "reaches no verdict from a check without %s",
+    (missing) => {
+      const complete: [EngineEvaluation, string][] = [
+        [cp(120), "Bc4 Bc5"],
+        [cp(20), "a3 d5"],
+        [cp(-60), "h4 d5"],
+      ];
+      expect(
+        judge(
+          complete.filter(([, san]) => san !== missing),
+          "a3",
+        ),
+      ).toBeNull();
+    },
+  );
 });
 
 describe("judging answers around forced mates", () => {
@@ -410,12 +529,17 @@ describe("judging answers around forced mates", () => {
     })!;
   };
 
-  it("accepts any forced mate, even a slower one", () => {
+  it("accepts any forced mate and knows a slower one from a faster one", () => {
+    const expected = { verdict: "solved", cost: 0 };
     expect(judge(2, mate(6))).toMatchObject({
-      verdict: "solved",
-      grade: "equivalent",
-      cost: 0,
+      ...expected,
+      grade: "slower-mate",
     });
+    expect(judge(3, mate(3))).toMatchObject({
+      ...expected,
+      grade: "equivalent",
+    });
+    expect(judge(3, mate(2))).toMatchObject({ ...expected, grade: "stronger" });
   });
 
   it("wants the mate when it is short, however winning the alternative", () => {
@@ -426,8 +550,35 @@ describe("judging answers around forced mates", () => {
   });
 
   it("accepts an equally decisive move when the mate is long", () => {
-    expect(judge(9, cp(2500))).toMatchObject({ verdict: "solved" });
-    expect(judge(9, cp(500)).verdict).not.toBe("solved");
+    expect(judge(9, cp(2500))).toMatchObject({ grade: "equivalent" });
+    expect(judge(9, cp(500))).toMatchObject({ grade: "still-winning" });
+    expect(judge(9, cp(350)).verdict).not.toBe("solved");
+  });
+
+  it("looks closer before it turns down a winning move that shows no mate", () => {
+    const ranked = (evaluation: EngineEvaluation) => {
+      const { earlier, position } = practice({
+        pgn: `[SetUp "1"]
+[FEN "6k1/8/8/8/8/8/8/QR4K1 w - - 0 1"]
+
+1. Qa7 *`,
+        script: [
+          [
+            [mate(2), "Qa8+ Kh7"],
+            [evaluation, "Qa2+ Kh7"],
+          ],
+          cp(100),
+        ],
+      });
+      return judgeFromReview({
+        position,
+        attemptUci: uci(position.move.fenBefore, "Qa2+"),
+        earlierPositions: earlier,
+      });
+    };
+    // A quick search may just have missed that this one mates as well.
+    expect(ranked(cp(900))).toBeNull();
+    expect(ranked(cp(110))).toMatchObject({ verdict: "rejected" });
   });
 
   it("judges Black by the same rules", () => {
@@ -471,6 +622,39 @@ describe("judging an answer when the engine cannot run", () => {
       basis: "review",
       depth: 12,
     });
+  });
+
+  it("leaves a close call open instead of ruling on shallow evidence", () => {
+    const ranked = (second: number, third: number) => {
+      const { position } = practice({
+        pgn: "1. e4 e5 2. Nf3 Nc6 3. h4 *",
+        script: [
+          cp(30),
+          cp(30),
+          cp(30),
+          cp(30),
+          [
+            [cp(120), "Bc4 Bc5"],
+            [cp(second), "d4 exd4"],
+            [cp(third), "Nc3 Nf6"],
+          ],
+          cp(-60),
+        ],
+      });
+      return (san: string) =>
+        judgeWithoutCheck({
+          position,
+          attemptUci: uci(position.move.fenBefore, san),
+        }).verdict;
+    };
+    const close = ranked(50, 40);
+    expect(close("d4")).toBe("inconclusive");
+    // Whatever was not ranked is worse than 40, but by how much?
+    expect(close("a3")).toBe("inconclusive");
+    const clear = ranked(105, -15);
+    expect(clear("d4")).toBe("solved");
+    expect(clear("Nc3")).toBe("improved");
+    expect(clear("a3")).toBe("rejected");
   });
 
   it("does not guess about a move it knows nothing about", () => {

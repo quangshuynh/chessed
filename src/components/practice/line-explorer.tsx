@@ -1,13 +1,11 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
-import {
-  formatEvaluation,
-  formatTerminalReason,
-} from "@/components/review/review-format";
+import { formatTerminalReason } from "@/components/review/review-format";
 import { playLine } from "@/lib/chess/line";
 import { uciMoveToSan } from "@/lib/chess/notation";
 import { terminalStateOf } from "@/lib/chess/terminal";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
 import type { Exploration, LineId } from "@/lib/training/exploration";
 import { explorationFen, explorationMoves } from "@/lib/training/exploration";
 import type { ExploredEvaluation } from "@/lib/training/practice-engine";
@@ -115,7 +113,13 @@ export function LineExplorer({
         : line.evaluation && formatEvaluation(line.evaluation),
     }));
   if (own) rows.push({ id: "own", moves: own, value: null });
-  const depth = lines.find((line) => line.depth !== null)?.depth;
+  const depths = [
+    ...new Set(
+      lines.flatMap(({ line }) =>
+        line.evaluation && line.depth !== null ? [line.depth] : [],
+      ),
+    ),
+  ].sort((left, right) => left - right);
   const fen = explorationFen(exploration);
   const visited = explorationMoves(exploration)
     .slice(0, Math.max(exploration.index - 1, 0))
@@ -163,7 +167,8 @@ export function LineExplorer({
         evaluate={evaluate}
       />
       <p className={styles.help}>
-        {depth ? `Evaluations at depth ${depth}; plus is good for White. ` : ""}
+        {depths.length > 0 &&
+          `Evaluations at depth ${depths.join(" and ")}; plus is good for White. `}
         Step along with <kbd>Left Arrow</kbd> and <kbd>Right Arrow</kbd>, or
         move any piece to try your own idea.{" "}
         <Link href={reviewHref} className="text-link">

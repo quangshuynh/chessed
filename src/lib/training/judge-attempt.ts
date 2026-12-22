@@ -1,184 +1,114 @@
 import { applyUci } from "@/lib/chess/board-moves";
-import { terminalStateOf, type TerminalState } from "@/lib/chess/terminal";
-import { outcomeExpectation } from "@/lib/review/accuracy";
-import type { ReviewMove } from "@/lib/review/game-review";
+import { terminalStateOf } from "@/lib/chess/terminal";
 import type {
-  EngineCandidate,
-  EngineEvaluation,
   PositionAnalysis,
   PositionAnalysisRequest,
 } from "@/lib/review/interfaces";
-import {
-  toPlayerRelativeEvaluation,
-  type PlayerColor,
-} from "@/lib/review/move-quality";
+import type { PlayerColor } from "@/lib/review/move-quality";
 
+import {
+  bestLine,
+  costOf,
+  engineLine,
+  forcedMateFor,
+  gameLine,
+  isClearlyTooLittle,
+  isGoodEnough,
+  isWorthFinding,
+  type JudgedLine,
+} from "./judged-line";
 import { TRAINING_POLICY } from "./policy";
 import type { PracticePosition } from "./practice-positions";
 
 /** Candidates the review ranks per position; see `REVIEW_SEARCH_PLAN`. */
 const RANKED_CANDIDATES = 3;
 
-/** One move in the practice position and what is known about it. */
-export interface JudgedLine {
-  moveUci: string;
-  /** White-relative, or null when no engine has looked at the move. */
-  evaluation: EngineEvaluation | null;
-  /** Set when the move itself ends the game. */
-  ending: TerminalState | null;
-  /** The move followed by the engine's continuation. */
-  lineUci: readonly string[];
-}
-
 export type AttemptVerdict =
-  /** As good as the best move, or close enough. */
+  /** Good enough; see `isGoodEnough`. */
   | "solved"
   /** Clearly better than the game move, but still gives too much away. */
   | "improved"
   /** The very move played in the game. */
   | "repeated"
   | "rejected"
-  /** The deeper check no longer considers the game move a mistake. */
+  /** On a deeper look the position holds nothing worth finding. */
   | "disputed"
   /** Nothing available can tell; never held against the player. */
   | "inconclusive";
 
+/** Why a solved position counts as solved. */
 export type AttemptGrade =
-  "checkmate" | "first-choice" | "equivalent" | "strong-alternative";
+  | "checkmate"
+  | "first-choice"
+  /** The check rates it above the review's first choice. */
+  | "stronger"
+  | "equivalent"
+  /** Forces mate too, only later. */
+  | "slower-mate"
+  | "strong-alternative"
+  /** Gives something away, but not the win. */
+  | "still-winning";
 
 export interface AttemptJudgement {
   verdict: AttemptVerdict;
-  /** Why a solved position counts as solved. */
   grade: AttemptGrade | null;
   /** The rules, the finished review, or a new check of this answer. */
   basis: "rules" | "review" | "check";
   /** Search depth behind the decision, or null when the rules decided. */
   depth: number | null;
-  /** Outcome expectation given up against the best move, when known. */
+  /** Outcome expectation given up against the strongest move, when known. */
   cost: number | null;
   attempt: JudgedLine;
+  /** The review's first choice. */
+  best: JudgedLine;
   /** The strongest move in the evidence that decided. */
-  reference: JudgedLine;
+  strongest: JudgedLine;
   game: JudgedLine;
 }
 
-function expectationOf(line: JudgedLine, player: PlayerColor): number | null {
-  if (line.ending) {
-    const { reason, winner } = line.ending;
-    return outcomeExpectation({
-      kind: "terminal",
-      reason,
-      result: winner === null ? "draw" : winner === player ? "win" : "loss",
-    });
-  }
-  return (
-    line.evaluation &&
-    outcomeExpectation({
-      kind: "engine",
-      evaluation: toPlayerRelativeEvaluation(line.evaluation, player),
-    })
-  );
-}
+type ComparedLines = Pick<
+  AttemptJudgement,
+  "attempt" | "best" | "game" | "strongest"
+>;
 
-function costOf(
-  line: JudgedLine,
-  reference: JudgedLine,
+function gradeOf(
+  { attempt, best, strongest }: ComparedLines,
   player: PlayerColor,
-): number | null {
-  const best = expectationOf(reference, player);
-  const actual = expectationOf(line, player);
-  return best === null || actual === null ? null : Math.max(0, best - actual);
-}
-
-function forcedMateFor(line: JudgedLine, player: PlayerColor): number | null {
-  if (line.ending) {
-    return line.ending.winner === player ? 0 : null;
+): AttemptGrade {
+  if (attempt.ending?.winner === player) return "checkmate";
+  if (attempt.moveUci === best.moveUci) return "first-choice";
+  const mate = forcedMateFor(attempt, player);
+  const bestMate = forcedMateFor(best, player);
+  const bothMate = mate !== null && bestMate !== null;
+  const lead = costOf(best, attempt, player) ?? 0;
+  if (
+    attempt.moveUci === strongest.moveUci &&
+    (lead > TRAINING_POLICY.settledAcceptanceCost ||
+      (bothMate && mate < bestMate))
+  ) {
+    return "stronger";
   }
-  if (line.evaluation?.kind !== "mate") return null;
-  const relative = toPlayerRelativeEvaluation(line.evaluation, player);
-  return relative.kind === "mate" && relative.outcome === "favorable"
-    ? relative.moves
-    : null;
-}
-
-/** Whether a move is good enough, held against the strongest one known. */
-function isAccepted(
-  line: JudgedLine,
-  reference: JudgedLine,
-  player: PlayerColor,
-): boolean {
-  const cost = costOf(line, reference, player);
-  if (cost === null) return false;
-  const mate = forcedMateFor(reference, player);
-  if (mate !== null && mate <= TRAINING_POLICY.shortMateMoves) {
-    return forcedMateFor(line, player) !== null;
-  }
-  return cost < TRAINING_POLICY.acceptedOutcomeCost;
-}
-
-export function gameLine(move: ReviewMove): JudgedLine {
-  const { player, terminalOutcome } = move;
-  const opponent = player === "white" ? "black" : "white";
-  return {
-    moveUci: move.uci,
-    evaluation: move.evaluationAfter,
-    ending: terminalOutcome && {
-      reason: terminalOutcome.reason,
-      winner:
-        terminalOutcome.result === "draw"
-          ? null
-          : terminalOutcome.result === "win"
-            ? player
-            : opponent,
-    },
-    lineUci: [move.uci, ...(move.analysisAfter?.principalVariationUci ?? [])],
-  };
-}
-
-function engineLine(candidate: EngineCandidate): JudgedLine {
-  return {
-    moveUci: candidate.moveUci,
-    evaluation: candidate.evaluation,
-    ending: null,
-    lineUci: candidate.principalVariationUci,
-  };
-}
-
-export function bestLine(move: ReviewMove): JudgedLine {
-  const best = move.bestMoveUci ?? move.uci;
-  return {
-    moveUci: best,
-    evaluation: move.evaluationBefore,
-    ending: null,
-    lineUci:
-      move.principalVariationUci[0] === best
-        ? move.principalVariationUci
-        : [best],
-  };
+  if (bothMate && mate > bestMate) return "slower-mate";
+  const cost = costOf(attempt, strongest, player) ?? 0;
+  if (cost <= TRAINING_POLICY.settledAcceptanceCost) return "equivalent";
+  return cost < TRAINING_POLICY.acceptedOutcomeCost
+    ? "strong-alternative"
+    : "still-winning";
 }
 
 function judge(
-  lines: Pick<AttemptJudgement, "attempt" | "reference" | "game">,
+  lines: ComparedLines,
   player: PlayerColor,
   source: Pick<AttemptJudgement, "basis" | "depth">,
-  firstChoice: string | null,
 ): AttemptJudgement {
-  const { attempt, game, reference } = lines;
-  const cost = costOf(attempt, reference, player);
-  const gameCost = costOf(game, reference, player);
+  const { attempt, game, strongest } = lines;
+  const cost = costOf(attempt, strongest, player);
   const result = { ...lines, ...source, cost };
   if (cost === null) return { ...result, verdict: "inconclusive", grade: null };
-  if (isAccepted(attempt, reference, player)) {
-    const grade =
-      attempt.ending?.winner === player
-        ? "checkmate"
-        : attempt.moveUci === firstChoice
-          ? "first-choice"
-          : cost <= TRAINING_POLICY.settledAcceptanceCost
-            ? "equivalent"
-            : "strong-alternative";
-    return { ...result, verdict: "solved", grade };
+  if (isGoodEnough(attempt, strongest, player)) {
+    return { ...result, verdict: "solved", grade: gradeOf(lines, player) };
   }
+  const gameCost = costOf(game, strongest, player);
   const improved =
     gameCost !== null && gameCost - cost >= TRAINING_POLICY.acceptedOutcomeCost;
   return {
@@ -187,6 +117,34 @@ function judge(
     grade: null,
   };
 }
+
+/** What the finished review knows about a position's lines. */
+function reviewLines({ move }: PracticePosition, attemptUci: string) {
+  const best = bestLine(move);
+  const depth = move.analysisBefore?.limit.achievedDepth ?? null;
+  const candidates = (move.analysisBefore?.candidates ?? []).map((candidate) =>
+    engineLine(candidate, depth),
+  );
+  return {
+    best,
+    strongest: best,
+    game: gameLine(move),
+    depth,
+    candidates,
+    attempt:
+      attemptUci === best.moveUci
+        ? best
+        : candidates.find(({ moveUci }) => moveUci === attemptUci),
+  };
+}
+
+const unseenLine = (moveUci: string): JudgedLine => ({
+  moveUci,
+  evaluation: null,
+  depth: null,
+  ending: null,
+  lineUci: [moveUci],
+});
 
 /**
  * Settles an answer from the rules and the finished review. Returns null when
@@ -198,62 +156,48 @@ export function judgeFromReview(input: {
   /** Every game position up to and including the practice position. */
   earlierPositions: readonly string[];
 }): AttemptJudgement | null {
-  const { attemptUci } = input;
-  const { move } = input.position;
+  const { attemptUci, position } = input;
+  const { move } = position;
+  const { player } = move;
   const played = applyUci(move.fenBefore, attemptUci);
   if (!played) {
     throw new RangeError("An answer must be a legal move in the position.");
   }
-  const reference = bestLine(move);
-  const game = gameLine(move);
-  const depth = move.analysisBefore?.limit.achievedDepth ?? null;
+  const { attempt, best, depth, game, strongest } = reviewLines(
+    position,
+    attemptUci,
+  );
   if (attemptUci === move.uci) {
     return {
       verdict: "repeated",
       grade: null,
       basis: "review",
       depth,
-      cost: costOf(game, reference, move.player),
+      cost: costOf(game, strongest, player),
       attempt: game,
-      reference,
+      best,
+      strongest,
       game,
     };
   }
   const ending = terminalStateOf(played.fen, input.earlierPositions);
   if (ending) {
     return judge(
-      {
-        attempt: {
-          moveUci: attemptUci,
-          evaluation: null,
-          ending,
-          lineUci: [attemptUci],
-        },
-        reference,
-        game,
-      },
-      move.player,
+      { attempt: { ...unseenLine(attemptUci), ending }, best, game, strongest },
+      player,
       { basis: "rules", depth: null },
-      move.bestMoveUci,
     );
   }
-  const ranked = move.analysisBefore?.candidates?.find(
-    ({ moveUci }) => moveUci === attemptUci,
-  );
-  const attempt =
-    attemptUci === move.bestMoveUci ? reference : ranked && engineLine(ranked);
   if (!attempt) return null;
-  const judgement = judge(
-    { attempt, reference, game },
-    move.player,
-    { basis: "review", depth },
-    move.bestMoveUci,
-  );
+  const judgement = judge({ attempt, best, game, strongest }, player, {
+    basis: "review",
+    depth,
+  });
   const settled =
-    judgement.cost !== null &&
-    (judgement.verdict === "solved"
-      ? judgement.cost <= TRAINING_POLICY.settledAcceptanceCost
-      : judgement.cost >= TRAINING_POLICY.settledRejectionCost);
+    judgement.verdict === "solved"
+      ? judgement.cost !== null &&
+        judgement.cost <= TRAINING_POLICY.settledAcceptanceCost
+      : isClearlyTooLittle(attempt, strongest, player);
   return settled ? judgement : null;
 }
 
@@ -263,7 +207,7 @@ export function attemptCheckRequest(
   attemptUci: string,
 ): PositionAnalysisRequest & { searchMoves: string[] } {
   const searchMoves = [
-    ...new Set([move.bestMoveUci ?? attemptUci, attemptUci, move.uci]),
+    ...new Set([bestLine(move).moveUci, attemptUci, move.uci]),
   ];
   return {
     fen: move.fenBefore,
@@ -281,62 +225,54 @@ export function judgeFromCheck(input: {
   analysis: PositionAnalysis;
 }): AttemptJudgement | null {
   const { move } = input.position;
-  const ranked = input.analysis.candidates ?? [];
-  const lineFor = (moveUci: string) => {
-    const candidate = ranked.find((entry) => entry.moveUci === moveUci);
-    return candidate && engineLine(candidate);
-  };
-  const attempt = lineFor(input.attemptUci);
-  const game = lineFor(move.uci);
-  const { searchMoves } = attemptCheckRequest(input.position, input.attemptUci);
-  if (!attempt || !game || !searchMoves.every(lineFor)) return null;
-  const reference = engineLine(ranked[0]);
-  const judgement = judge(
-    { attempt, reference, game },
-    move.player,
-    { basis: "check", depth: input.analysis.limit.achievedDepth },
-    move.bestMoveUci,
+  const depth = input.analysis.limit.achievedDepth;
+  const ranked = (input.analysis.candidates ?? []).map((candidate) =>
+    engineLine(candidate, depth),
   );
-  return judgement.verdict !== "solved" &&
-    isAccepted(game, reference, move.player)
-    ? { ...judgement, verdict: "disputed" }
-    : judgement;
+  const lineFor = (wanted: string) =>
+    ranked.find(({ moveUci }) => moveUci === wanted);
+  const attempt = lineFor(input.attemptUci);
+  const best = lineFor(bestLine(move).moveUci);
+  const game = lineFor(move.uci);
+  if (!attempt || !best || !game) return null;
+  const strongest = ranked[0];
+  const judgement = judge({ attempt, best, game, strongest }, move.player, {
+    basis: "check",
+    depth,
+  });
+  return isWorthFinding(strongest, game, move.player)
+    ? judgement
+    : { ...judgement, verdict: "disputed", grade: null };
 }
 
-/** The best that can be said when no check is possible. */
+/**
+ * The best that can be said when no check is possible: whatever the review
+ * alone cannot settle stays open instead of counting against the player.
+ */
 export function judgeWithoutCheck(input: {
   position: PracticePosition;
   attemptUci: string;
 }): AttemptJudgement {
-  const { move } = input.position;
-  const candidates = move.analysisBefore?.candidates ?? [];
-  const ranked = candidates.find(({ moveUci }) => moveUci === input.attemptUci);
-  const reference = bestLine(move);
+  const { player } = input.position.move;
+  const { attempt, best, candidates, depth, game, strongest } = reviewLines(
+    input.position,
+    input.attemptUci,
+  );
   const judgement = judge(
     {
-      attempt: ranked
-        ? engineLine(ranked)
-        : {
-            moveUci: input.attemptUci,
-            evaluation: null,
-            ending: null,
-            lineUci: [input.attemptUci],
-          },
-      reference,
-      game: gameLine(move),
+      attempt: attempt ?? unseenLine(input.attemptUci),
+      best,
+      game,
+      strongest,
     },
-    move.player,
-    {
-      basis: "review",
-      depth: move.analysisBefore?.limit.achievedDepth ?? null,
-    },
-    move.bestMoveUci,
+    player,
+    { basis: "review", depth },
   );
+  if (judgement.verdict === "solved") return judgement;
   // Every move the review did not rank is worse than the last one it did.
-  const lastRanked = candidates.at(RANKED_CANDIDATES - 1);
-  const ruledOut =
-    !ranked &&
-    lastRanked !== undefined &&
-    !isAccepted(engineLine(lastRanked), reference, move.player);
-  return ruledOut ? { ...judgement, verdict: "rejected" } : judgement;
+  const atMost = attempt ?? candidates.at(RANKED_CANDIDATES - 1);
+  if (!atMost || !isClearlyTooLittle(atMost, strongest, player)) {
+    return { ...judgement, verdict: "inconclusive" };
+  }
+  return attempt ? judgement : { ...judgement, verdict: "rejected" };
 }
