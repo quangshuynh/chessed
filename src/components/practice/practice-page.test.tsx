@@ -197,6 +197,13 @@ const outcomes = async (library: GameLibrary, id: string) =>
   (await library.getPractice(id, "black"))?.outcomes;
 
 describe("a practice position", () => {
+  it("names the browser tab after the game", async () => {
+    const library = createLibrary();
+    open(library, await reviewedGame(library, "Bob"));
+    await screen.findByText("Position 1 of 2");
+    expect(document.title).toBe("Practice: Alice vs Bob | Chessed");
+  });
+
   it("starts before the mistake, from the player's side, without giving it away", async () => {
     const library = createLibrary();
     const id = await reviewedGame(library, "Bob");

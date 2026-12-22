@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { useState } from "react";
 
+import { COLOR_NAMES } from "@/components/game-text";
 import type { PlayerAccuracy } from "@/lib/review/accuracy";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
@@ -10,11 +11,6 @@ import styles from "./player-identity.module.css";
 import { formatAccuracy, formatAccuracyCoverage } from "./review-format";
 
 export type AccuracyState = "idle" | "running" | "unavailable" | "complete";
-
-const COLOR_NAMES: Record<PlayerColor, string> = {
-  white: "White",
-  black: "Black",
-};
 
 /** Only pictures from Chess.com's own upload host are ever requested. */
 function allowedAvatarUrl(value: string | null | undefined): string | null {
@@ -103,7 +99,8 @@ export function PlayerIdentity({
             onError={() => setFailedUrl(avatarUrl)}
           />
         ) : (
-          <span>{name.trim().charAt(0).toUpperCase() || "?"}</span>
+          // Spread by characters, so that an emoji is not cut in half.
+          <span>{[...name.trim()].at(0)?.toUpperCase() ?? "?"}</span>
         )}
       </span>
       <span className={styles.name}>

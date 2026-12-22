@@ -44,7 +44,45 @@ test.describe("in a high contrast mode", () => {
   });
 });
 
+test("the browser tab names the game that is open", async ({ page }) => {
+  await page.goto("/library");
+  await expect(page).toHaveTitle("Library | Chessed");
+  await page.getByRole("link", { name: GAME }).click();
+  await expect(page).toHaveTitle(`${GAME} | Chessed`);
+  await page
+    .getByRole("complementary")
+    .getByRole("link", { name: /^Practice your/ })
+    .click();
+  await expect(page).toHaveTitle(`Practice: ${GAME} | Chessed`);
+  await page.goBack();
+  await expect(page).toHaveTitle(`${GAME} | Chessed`);
+  await page.goBack();
+  await expect(page).toHaveTitle("Library | Chessed");
+  await page.goForward();
+  await expect(page).toHaveTitle(`${GAME} | Chessed`);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveTitle("Settings | Chessed");
+});
+
 test.describe("with the keyboard alone", () => {
+  test("the menu can be skipped, without a frame around the page", async ({
+    page,
+  }) => {
+    await page.goto("/library");
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Skip to content" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    const content = page.locator("#content");
+    await expect(content).toBeFocused();
+    expect(
+      await content.evaluate((node) => getComputedStyle(node).outlineStyle),
+    ).toBe("none");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Open a game" })).toBeFocused();
+  });
+
   test("an analysis is started, stopped, and seen through", async ({
     page,
   }) => {

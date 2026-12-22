@@ -4,6 +4,7 @@ import type { ReviewSessionPayload } from "@/lib/review/session-store";
 
 import type { GameHome, GameLibrary, TabOnlyReason } from "./game-library";
 import type { SavedGame } from "./saved-game";
+import type { StorageUnavailableReason } from "./storage";
 
 export type OpenedGame =
   | {
@@ -24,7 +25,7 @@ export type OpenedGame =
   /** There is a game, but its moves cannot be read. */
   | { status: "unreadable" }
   /** Saved games cannot be reached, so this one may well still exist. */
-  | { status: "unavailable" };
+  | { status: "unavailable"; problem: StorageUnavailableReason };
 
 /**
  * Adds a game to the library and returns the id of its review page. A game
@@ -117,9 +118,7 @@ export async function openGame(
       ? withMoves(await library.importGame(session))
       : { status: "unreadable" };
   }
-  return {
-    status: saved.status === "damaged" ? "unreadable" : saved.status,
-  };
+  return saved.status === "damaged" ? { status: "unreadable" } : saved;
 }
 
 function readMoves(pgn: string): ParsedReviewGame | null {

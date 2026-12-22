@@ -879,10 +879,3 @@ export function explainMove(move: ReviewMove): MoveExplanation {
     evidence: buildEvidence(reason, facts),
   };
 }
-
-/** Explain every move of a completed review exactly once, in ply order. */
-export function explainReviewMoves(
-  moves: readonly ReviewMove[],
-): MoveExplanation[] {
-  return moves.map(explainMove);
-}

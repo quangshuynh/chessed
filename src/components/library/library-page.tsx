@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { plural } from "@/components/format";
+import { gameName } from "@/components/game-text";
 import { PageWait, UnreachableLibrary } from "@/components/page-message";
 import { useFocusHandover } from "@/components/use-focus-handover";
 import { getGameLibrary } from "@/lib/library/browser-library";
@@ -11,19 +12,20 @@ import type { GameLibrary, LibraryListing } from "@/lib/library/game-library";
 import {
   DEFAULT_LIBRARY_QUERY,
   countFilters,
+  countWithoutSide,
   filterLibrary,
   perspectiveOf,
 } from "@/lib/library/library-query";
 import type { SavedGame } from "@/lib/library/saved-game";
 
 import { FavoriteButton } from "./favorite-button";
-import { gameName, gameOpener, GameList, GameRow } from "./game-list";
+import { gameOpener, GameList, GameRow } from "./game-list";
 import { LibraryFilters, LibrarySort } from "./library-filters";
 import styles from "./library-page.module.css";
 import { removeGame, removeUnreadable } from "./remove-game";
 import {
   describeSavingProblem,
-  isOutOfReach,
+  outOfReach,
   useBrowserLibrary,
   useLibraryListing,
   usePreferences,
@@ -42,14 +44,13 @@ interface Removal {
 
 export function LibraryPage({ library: provided }: { library?: GameLibrary }) {
   const library = useBrowserLibrary(provided, getGameLibrary);
-  const state = useLibraryListing(library);
-  if (!library || state.status === "loading") {
+  const listing = useLibraryListing(library);
+  if (!library || !listing) {
     return <PageWait>Opening your library…</PageWait>;
   }
-  if (state.status === "failed" || isOutOfReach(state.listing)) {
-    return <UnreachableLibrary />;
-  }
-  return <Library library={library} listing={state.listing} />;
+  const problem = outOfReach(listing);
+  if (problem) return <UnreachableLibrary problem={problem} />;
+  return <Library library={library} listing={listing} />;
 }
 
 function Library({
@@ -101,6 +102,7 @@ function Library({
     await work().catch(() => setFailure(problem));
   }
   const found = filterLibrary(entries, query, scope);
+  const withoutSide = countWithoutSide(entries, query, scope);
   const remove = (game: SavedGame) =>
     change(
       async () => {
@@ -216,6 +218,13 @@ function Library({
         )}
         <LibrarySort query={query} onChange={setQuery} />
       </div>
+      {withoutSide > 0 && (
+        <p className={styles.remark}>
+          {plural(withoutSide, "game")} {withoutSide === 1 ? "is" : "are"} left
+          out because Chessed does not know which player you mean. Type a name,
+          or choose your side in the game’s review.
+        </p>
+      )}
       {found.length > 0 ? (
         <GameList
           label="Saved games"

@@ -13,7 +13,8 @@ const TAB_REASONS: Record<TabOnlyReason, string> = {
   unavailable: "Chessed cannot store anything in this browser right now.",
   "library-full":
     "your library is full. Remove games you no longer need to make room.",
-  quota: "the browser has no storage space left for Chessed.",
+  quota:
+    "the browser has no storage space left for Chessed. You can free some up in Settings.",
 };
 
 const NOT_SAVED: Record<

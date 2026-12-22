@@ -86,13 +86,24 @@
   font-size: 0.85rem;
 }
 
-@container (min-width: 43rem) {
+@container (min-width: 42rem) {
   .panelColumns {
     grid-template-columns: minmax(0, 1fr) 20.5rem;
   }
   .moves {
     border-top: 0;
     border-left: 1px solid var(--border);
+  }
+}
+/* Beside the board, the list of moves ends where the screen does. */
+@media (min-width: 61.25rem) {
+  .moves > [role="grid"] {
+    max-height: max(22rem, 100dvh - 60rem);
+  }
+  @container (min-width: 42rem) {
+    .moves > [role="grid"] {
+      max-height: max(16rem, 100dvh - 17.5rem);
+    }
   }
 }
 
@@ -105,26 +116,5 @@
 @media (pointer: coarse) {
   .hint {
     display: none;
-  }
-}
-@media (min-width: 61.25rem) and (min-height: 32rem) {
-  .panelColumns {
-    height: 100%;
-    grid-template-rows: auto minmax(16rem, 1fr);
-  }
-  .moves {
-    min-height: 0;
-  }
-  .moves > [role="grid"] {
-    max-height: none;
-    flex: 1 1 0;
-  }
-  @container (min-width: 43rem) {
-    .panelColumns {
-      grid-template-rows: minmax(0, 1fr);
-    }
-    .analysis {
-      overflow-y: auto;
-    }
   }
 }

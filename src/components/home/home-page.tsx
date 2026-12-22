@@ -35,6 +35,7 @@ import {
   type ReviewSessionPayload,
 } from "@/lib/review/session-store";
 
+import { OfflineError } from "./describe-opening-problem";
 import { ExampleExercise } from "./example-exercise";
 import { FoundGamesList } from "./found-games-list";
 import styles from "./home-page.module.css";
@@ -50,13 +51,25 @@ const RECENT_GAMES = 5;
 const reviewHref = (id: string) => `/review/${encodeURIComponent(id)}`;
 
 /**
+ * Leaving for another page without a connection ends at the browser's own
+ * error page. A Chessed that runs on the reader's computer answers even then.
+ */
+async function isServerReachable(): Promise<boolean> {
+  if (navigator.onLine) return true;
+  return fetch("/icon.png", { method: "HEAD", cache: "no-store" }).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
  * Where games come in. The board shows whatever is worth a look right now: the
  * next exercise, the game being pointed at, or an example on a first visit.
  */
 export function HomePage({ library: provided }: { library?: GameLibrary }) {
   const router = useRouter();
   const library = useBrowserLibrary(provided, getGameLibrary);
-  const state = useLibraryListing(library);
+  const listing = useLibraryListing(library);
   const preferences = usePreferences();
   const scope = { includeInaccuracies: preferences.practiceInaccuracies };
   const [found, setFound] = useFoundGames();
@@ -72,7 +85,6 @@ export function HomePage({ library: provided }: { library?: GameLibrary }) {
     askedRef.current = false;
   }, [found]);
 
-  const listing = state.status === "ready" ? state.listing : null;
   const entries = listing?.entries ?? [];
   const savingProblem = listing && describeSavingProblem(listing, preferences);
   const suggestion = found?.username ?? lastImportedPlayer(entries) ?? "";
@@ -87,12 +99,13 @@ export function HomePage({ library: provided }: { library?: GameLibrary }) {
       library,
       saveSession: saveReviewSession,
     });
+    if (!(await isServerReachable())) throw new OfflineError();
     router.push(reviewHref(id));
   }
 
   return (
     <main className={workspace.page}>
-      <div className={`${workspace.layout} ${workspace.flowing}`}>
+      <div className={workspace.layout}>
         <div className={workspace.header}>
           <div className={styles.start}>
             <header>
@@ -128,7 +141,7 @@ export function HomePage({ library: provided }: { library?: GameLibrary }) {
                 : found.games[0]
             }
           />
-        ) : state.status === "loading" ? (
+        ) : !listing ? (
           <section className={workspace.board} aria-hidden="true">
             <EmptyBoard />
           </section>

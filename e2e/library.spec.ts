@@ -144,6 +144,9 @@ test("another tab's review arrives without a second analysis", async ({
   await expect(there.getByRole("link", { name: OPERA_GAME })).toBeVisible();
 });
 
+const NO_SPACE =
+  "Kept until you reload or close this tab: the browser has no storage space left for Chessed. You can free some up in Settings.";
+
 /** Leaves the browser this much room for Chessed. */
 async function limitStorage(page: Page, bytes: number): Promise<void> {
   await page.goto("/");
@@ -214,7 +217,7 @@ async function inflateEvidence(page: Page): Promise<void> {
   );
 }
 
-test("a full disk makes room by giving up other engine data", async ({
+test("a full disk costs no older review, and space can be freed by hand", async ({
   page,
 }) => {
   await limitStorage(page, 600_000);
@@ -223,25 +226,30 @@ test("a full disk makes room by giving up other engine data", async ({
   await expect(page.getByText("Saved on this device.")).toBeVisible();
   await inflateEvidence(page);
   await openReview(page, MEDIUM_PGN);
+  const address = page.url();
   await fillStorage(page);
   await analyze(page);
-  await expect(page.getByText("Saved on this device.")).toBeVisible();
+  await expect(page.getByText(NO_SPACE)).toBeVisible();
 
   await page.goto("/library");
-  const row = page
+  const older = page
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: OPERA_GAME }) });
-  await expect(row).toContainText("Engine data removed to save space.");
-  await expect(row).toContainText(/\d+\.\d%/);
+  await expect(older).toContainText(/\d+\.\d%/);
+  await expect(older).not.toContainText("Engine data removed");
 
   // Nothing about a full disk may stand in the way of clearing it.
-  await fillStorage(page);
   await page.goto("/settings");
   await page.getByRole("button", { name: /^Remove \d+ KB$/ }).click();
+  await page.getByRole("button", { name: "Remove the analysis" }).click();
   await expect(page.getByText("Analysis data was removed.")).toBeFocused();
+  await page.goto(address);
+  await analyze(page);
+  await expect(page.getByText("Saved on this device.")).toBeVisible();
   await page.goto("/library");
-  await row.getByRole("button", { name: /^Remove / }).click();
-  await expect(row).toHaveCount(0);
+  await expect(older).toContainText("Engine data removed to save space.");
+  await older.getByRole("button", { name: /^Remove / }).click();
+  await expect(older).toHaveCount(0);
 });
 
 test("a full disk costs the saving, never the review", async ({ page }) => {
@@ -250,11 +258,7 @@ test("a full disk costs the saving, never the review", async ({ page }) => {
   await openReview(page, OPERA_PGN);
   await expect(page.getByText(/^Kept until you reload/)).toHaveCount(0);
   await analyze(page);
-  await expect(
-    page.getByText(
-      "Kept until you reload or close this tab: the browser has no storage space left for Chessed.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText(NO_SPACE)).toBeVisible();
   await expect(page.locator("[data-accuracy-color=white]")).toContainText(
     /\d+\.\d%/,
   );

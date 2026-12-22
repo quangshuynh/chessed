@@ -171,7 +171,6 @@ export function buildEvaluationGraph(review: WholeGameReview): EvaluationGraph {
   };
 }
 
-/** Contiguous runs of plottable points, so gaps are never drawn through. */
 /** Changes whenever stored traces would no longer match a fresh one. */
 export const EVALUATION_TRACE_VERSION = "chessed-trace-v1";
 
@@ -190,6 +189,7 @@ export function toEvaluationTrace(graph: EvaluationGraph): (number | null)[] {
   );
 }
 
+/** Contiguous runs of plottable points, so gaps are never drawn through. */
 export interface EvaluationGraphSegment {
   points: readonly (EvaluationGraphPoint & { displayValue: number })[];
 }

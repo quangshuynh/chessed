@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 import { plural } from "@/components/format";
+import { COLOR_NAMES } from "@/components/game-text";
 import { PracticeLink } from "@/components/practice/practice-link";
 import type { PracticeProgress } from "@/lib/library/library-query";
 import type { SavedGame } from "@/lib/library/saved-game";
@@ -25,10 +26,6 @@ import styles from "./game-summary.module.css";
 import { formatAccuracy, formatTerminalReason } from "./review-format";
 
 const SIDES: readonly PlayerColor[] = ["white", "black"];
-const COLOR_NAMES: Record<PlayerColor, string> = {
-  white: "White",
-  black: "Black",
-};
 
 export type PracticeOffer = Record<
   PlayerColor,

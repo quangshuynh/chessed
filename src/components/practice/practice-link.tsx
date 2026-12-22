@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import type { PracticeProgress } from "@/lib/library/library-query";
 import type { SavedGame } from "@/lib/library/saved-game";
-import type { PlayerColor } from "@/lib/review/move-quality";
+import { opponentOf, type PlayerColor } from "@/lib/review/move-quality";
 
 export function practiceHref(gameId: string, side: PlayerColor): string {
   return `/practice/${encodeURIComponent(gameId)}?side=${side}`;
@@ -22,8 +22,7 @@ export function practiceTitle(
   side: PlayerColor,
 ): string {
   const owner = game.playerColor === side ? "Your" : `${game[side].name}'s`;
-  const opponent = game[side === "white" ? "black" : "white"].name;
-  return `${owner} mistakes against ${opponent}`;
+  return `${owner} mistakes against ${game[opponentOf(side)].name}`;
 }
 
 export function practiceLabel(

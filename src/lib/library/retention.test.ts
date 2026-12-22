@@ -94,15 +94,4 @@ describe("evidence retention", () => {
       planEviction({ stored: [], incomingBytes: 1_001, limits: LIMITS }),
     ).toEqual({ fits: false, evict: [] });
   });
-
-  it("frees a requested amount when the browser itself is full", () => {
-    expect(
-      planEviction({
-        stored: [evidence("a", 1), evidence("b", 2), evidence("c", 3)],
-        incomingBytes: 0,
-        limits: LIMITS,
-        atLeastBytes: 150,
-      }),
-    ).toEqual({ fits: true, evict: ["a", "b"] });
-  });
 });

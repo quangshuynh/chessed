@@ -44,9 +44,6 @@ for (const viewport of layoutViewports) {
       )!;
       const bottom = document.querySelector('[aria-label="Bottom player"]')!;
       const stack = document.querySelector<HTMLElement>("[data-board-stack]")!;
-      const review = document.querySelector<HTMLElement>(
-        "[data-review-panel]",
-      )!;
       const rect = (element: Element) => {
         const box = element.getBoundingClientRect();
         return {
@@ -63,12 +60,10 @@ for (const viewport of layoutViewports) {
         board: rect(board),
         bottom: rect(bottom),
         stack: rect(stack),
-        review: rect(review),
         viewport: { width: innerWidth, height: innerHeight },
         horizontalOverflow:
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
-        reviewOverflow: getComputedStyle(review).overflowY,
       };
     });
 
@@ -84,10 +79,13 @@ for (const viewport of layoutViewports) {
       expect(geometry.stack.bottom).toBeLessThanOrEqual(
         geometry.viewport.height + 1,
       );
-      expect(geometry.review.bottom).toBeLessThanOrEqual(
-        geometry.viewport.height + 1,
-      );
-      expect(geometry.reviewOverflow).toBe("auto");
+      // It stays there while the review beside it is read to the end.
+      await page
+        .locator("[data-review-panel]")
+        .evaluate((panel) => panel.scrollIntoView({ block: "end" }));
+      await expect(page.locator("[data-board-stack]")).toBeInViewport({
+        ratio: 0.99,
+      });
     } else {
       expect(geometry.stack.height).toBeLessThanOrEqual(
         geometry.viewport.height + 1,

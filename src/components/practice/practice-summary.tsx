@@ -3,8 +3,8 @@ import { useEffect, useRef } from "react";
 
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
 import { formatGraphPositionLabel } from "@/lib/review/evaluation-graph";
+import type { ErrorLabel } from "@/lib/review/shown-label";
 import type { PracticeOutcome } from "@/lib/training/practice-outcome";
-import type { PracticeKind } from "@/lib/training/practice-positions";
 import {
   summarizePractice,
   type PracticeSession,
@@ -29,7 +29,7 @@ function describeResult({ attempts, status }: PracticeOutcome): string {
       return "Does not count";
   }
 }
-const KINDS: Record<PracticeKind, string> = {
+const KINDS: Record<ErrorLabel, string> = {
   blunder: "Blunder",
   mistake: "Mistake",
   miss: "Miss",

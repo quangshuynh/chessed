@@ -2,7 +2,7 @@ import { repetitionKey } from "@/lib/chess/terminal";
 import { scoreMoveAccuracy } from "@/lib/review/accuracy";
 import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
-import { shownLabel, type ShownLabel } from "@/lib/review/shown-label";
+import { errorLabel, type ErrorLabel } from "@/lib/review/shown-label";
 
 import { bestLine, gameLine, isWorthFinding } from "./judged-line";
 import { TRAINING_POLICY } from "./policy";
@@ -12,38 +12,20 @@ import {
   type PracticeState,
 } from "./practice-outcome";
 
-/** The label the review itself shows for the move. */
-export type PracticeKind = Extract<
-  ShownLabel,
-  "blunder" | "mistake" | "miss" | "inaccuracy"
->;
-
 export interface PracticePosition {
   /** The reviewed game move, with every observation practice relies on. */
   move: ReviewMove;
-  kind: PracticeKind;
+  /** The label the review itself shows for the move. */
+  kind: ErrorLabel;
   /** Outcome expectation the game move gave up, from 0 to 1. */
   outcomeCost: number;
-}
-
-function practiceKind(move: ReviewMove): PracticeKind | null {
-  const label = shownLabel(move);
-  switch (label) {
-    case "blunder":
-    case "mistake":
-    case "miss":
-    case "inaccuracy":
-      return label;
-    default:
-      return null;
-  }
 }
 
 function practicePosition(
   move: ReviewMove,
   includeInaccuracies: boolean,
 ): PracticePosition | null {
-  const kind = practiceKind(move);
+  const kind = errorLabel(move);
   if (!kind || (kind === "inaccuracy" && !includeInaccuracies)) return null;
   // Without a better move to find, there is nothing to practise. This also
   // covers positions with a single legal move.

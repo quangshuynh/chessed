@@ -18,3 +18,24 @@ export function shownLabel(
     ? move.classification.classification
     : null;
 }
+
+/** The labels that say a clearly better move was there. */
+export type ErrorLabel = Extract<
+  ShownLabel,
+  "inaccuracy" | "mistake" | "miss" | "blunder"
+>;
+
+export function errorLabel(
+  move: Parameters<typeof shownLabel>[0],
+): ErrorLabel | null {
+  const label = shownLabel(move);
+  switch (label) {
+    case "inaccuracy":
+    case "mistake":
+    case "miss":
+    case "blunder":
+      return label;
+    default:
+      return null;
+  }
+}

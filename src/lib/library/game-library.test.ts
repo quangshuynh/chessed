@@ -98,6 +98,20 @@ const tamper = (
   work: (transaction: StorageTransaction) => Promise<unknown>,
 ) => storage.transact(["games", "analyses", "practice"], "readwrite", work);
 
+/** Makes it look as if another engine setup had analyzed the only game. */
+const fileUnderAnotherSetup = (device: LibraryStorage) =>
+  tamper(device, async (tx) => {
+    const [game] = (await tx.getAll("games")) as SavedGame[];
+    const [analysis] = (await tx.getAll("analyses")) as { key: string }[];
+    const analysisKey = `${game.contentKey}.0123456789abcdef`;
+    await tx.put("games", {
+      ...game,
+      review: { ...game.review, analysisKey },
+    });
+    await tx.delete("analyses", analysis.key);
+    await tx.put("analyses", { ...analysis, key: analysisKey });
+  });
+
 describe("importing games", () => {
   it("saves a new game on the device", async () => {
     const factory = new IDBFactory();
@@ -284,20 +298,6 @@ describe("a tab-only game that reaches the device", () => {
 });
 
 describe("reusing engine evidence", () => {
-  /** Makes it look as if another engine setup had analyzed the only game. */
-  const fileUnderAnotherSetup = (device: LibraryStorage) =>
-    tamper(device, async (tx) => {
-      const [game] = (await tx.getAll("games")) as SavedGame[];
-      const [analysis] = (await tx.getAll("analyses")) as { key: string }[];
-      const analysisKey = `${game.contentKey}.0123456789abcdef`;
-      await tx.put("games", {
-        ...game,
-        review: { ...game.review, analysisKey },
-      });
-      await tx.delete("analyses", analysis.key);
-      await tx.put("analyses", { ...analysis, key: analysisKey });
-    });
-
   it("returns an identical review without any engine", async () => {
     const factory = new IDBFactory();
     const first = createLibrary({ device: openDevice(factory) });
@@ -566,7 +566,10 @@ describe("a device that stops answering", () => {
 
   it("never mistakes a game out of reach for one that is gone", async () => {
     const { kept, library } = await openedThenLost();
-    expect(await library.getGame(kept.id)).toEqual({ status: "unavailable" });
+    expect(await library.getGame(kept.id)).toEqual({
+      status: "unavailable",
+      problem: "newer-version",
+    });
     expect(
       await library.loadReview({ game: kept.game, parsed: E4.game }),
     ).toEqual({ status: "unavailable" });
@@ -679,33 +682,47 @@ describe("a full browser", () => {
     });
   const unlimited = () => ({ bytes: Number.POSITIVE_INFINITY });
 
-  it("frees older evidence and tries again", async () => {
+  it("gives up no review that can be shown for one that does not fit", async () => {
     const budget = unlimited();
     const device = limitedDevice(budget);
     const library = createLibrary({ device });
     const first = await importAndReview(library, E4);
     const { game } = await library.importGame(payload(D4.game.pgn));
-    // Room for the numbers, but not for the evidence unless other evidence goes.
+    // What gives way may free far less than the browser asks for a new review.
+    budget.bytes = (await storedBytes(device)) + 1_500;
+    expect(
+      await library.saveReview({ game, parsed: D4.game, review: D4.review }),
+    ).toEqual({ status: "tab-only", reason: "quota" });
+    budget.bytes = 0;
+    expect(await library.importGame(payload(C4.game.pgn))).toMatchObject({
+      home: "tab",
+      tabReason: "quota",
+    });
+    for (const [id, source] of [
+      [first.id, E4],
+      [game.id, D4],
+    ] as const) {
+      expect(await lookup(library, id, source)).toMatchObject({
+        status: "ready",
+      });
+    }
+  });
+
+  it("makes room of what nothing can be shown from any more", async () => {
+    const budget = unlimited();
+    const device = limitedDevice(budget);
+    const library = createLibrary({ device });
+    const first = await importAndReview(library, E4);
+    await fileUnderAnotherSetup(device);
+    const { game } = await library.importGame(payload(D4.game.pgn));
     budget.bytes = (await storedBytes(device)) + 1_500;
     expect(
       await library.saveReview({ game, parsed: D4.game, review: D4.review }),
     ).toEqual({ status: "saved" });
     expect(await lookup(library, first.id, E4)).toMatchObject({
-      status: "evicted",
+      status: "outdated",
     });
     expect(await usage(library)).toMatchObject({ games: 2, reviews: 1 });
-  });
-
-  it("makes room for another game too", async () => {
-    const budget = unlimited();
-    const device = limitedDevice(budget);
-    const library = createLibrary({ device });
-    await importAndReview(library, E4);
-    budget.bytes = await storedBytes(device);
-    expect(await library.importGame(payload(D4.game.pgn))).toMatchObject({
-      status: "added",
-      home: "device",
-    });
   });
 
   it("can always be asked to give up engine evidence", async () => {
@@ -719,30 +736,6 @@ describe("a full browser", () => {
       evidenceBytes: 0,
     });
     expect(await lookup(library, id, E4)).toMatchObject({ status: "evicted" });
-  });
-
-  it("stops giving up reviews once that has not helped", async () => {
-    const budget = unlimited();
-    const library = createLibrary({ device: limitedDevice(budget) });
-    for (const move of ["e4", "d4", "c4", "f4", "g3", "b3", "Nf3", "Nc3"]) {
-      await importAndReview(
-        library,
-        scriptedReview(tagged("Alice", `1. ${move} e5 *`), SCRIPT),
-      );
-    }
-    // Something else fills the disk, so nothing Chessed gives up is enough.
-    budget.bytes = 0;
-    const left: number[] = [];
-    for (const move of ["a3", "a4", "h3", "h4"]) {
-      const pgn = tagged("Alice", `1. ${move} e5 *`);
-      expect(await library.importGame(payload(pgn))).toMatchObject({
-        home: "tab",
-        tabReason: "quota",
-      });
-      left.push((await usage(library)).reviews);
-    }
-    expect(left[0]).toBeGreaterThan(4);
-    expect(new Set(left).size).toBe(1);
   });
 
   it("still shows a saved review when only its headline numbers are stale", async () => {

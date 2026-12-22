@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import type { GameLibrary, LibraryListing } from "@/lib/library/game-library";
+import type { StorageUnavailableReason } from "@/lib/library/storage";
 import {
   DEFAULT_PREFERENCES,
   readPreferences,
@@ -8,14 +9,16 @@ import {
   type Preferences,
 } from "@/lib/settings/preferences";
 
-export type ListingState =
-  | { status: "loading" }
-  | { status: "ready"; listing: LibraryListing }
-  | { status: "failed" };
+import { storageAdvice } from "./storage-advice";
 
-/** Every saved game, kept up to date with changes from any Chessed tab. */
-export function useLibraryListing(library: GameLibrary | null): ListingState {
-  const [state, setState] = useState<ListingState>({ status: "loading" });
+/**
+ * Every saved game, kept up to date with changes from any Chessed tab. Null
+ * until they have been read once.
+ */
+export function useLibraryListing(
+  library: GameLibrary | null,
+): LibraryListing | null {
+  const [listing, setListing] = useState<LibraryListing | null>(null);
 
   useEffect(() => {
     if (!library) return;
@@ -31,11 +34,12 @@ export function useLibraryListing(library: GameLibrary | null): ListingState {
       reading = true;
       do {
         stale = false;
-        const next = await source.listGames().then(
-          (listing): ListingState => ({ status: "ready", listing }),
-          (): ListingState => ({ status: "failed" }),
-        );
-        if (active) setState(next);
+        const next = await source.listGames().catch((): LibraryListing => ({
+          entries: [],
+          unreadable: [],
+          problem: "failed",
+        }));
+        if (active) setListing(next);
       } while (stale && active);
       reading = false;
     }
@@ -47,12 +51,18 @@ export function useLibraryListing(library: GameLibrary | null): ListingState {
     };
   }, [library]);
 
-  return state;
+  return listing;
 }
 
-/** Games may exist that this page cannot see, so it must not say otherwise. */
-export function isOutOfReach({ entries, problem }: LibraryListing): boolean {
-  return entries.length === 0 && problem !== null && problem !== "unsupported";
+/**
+ * What hides games that may exist, so that no page calls the library empty.
+ * Where nothing can be stored there is nothing to hide.
+ */
+export function outOfReach({
+  entries,
+  problem,
+}: LibraryListing): StorageUnavailableReason | null {
+  return entries.length === 0 && problem !== "unsupported" ? problem : null;
 }
 
 /** What keeps this device from storing games, or null when nothing does. */
@@ -61,8 +71,8 @@ export function describeStorageProblem({
 }: Pick<LibraryListing, "problem">): string | null {
   if (!problem) return null;
   return problem === "unsupported"
-    ? "This browser does not let Chessed store anything, so games are only here until you reload or close this tab."
-    : "Your saved games cannot be reached right now. Close other Chessed tabs and reload this page. Games you open before that are only here until then.";
+    ? `${storageAdvice(problem)} Games are only here until you reload or close this tab.`
+    : `Your saved games cannot be reached. ${storageAdvice(problem)} Games you open before that are only here until then.`;
 }
 
 /** Why games opened now will not be here next time, or null when they will. */

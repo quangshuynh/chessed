@@ -12,7 +12,6 @@ import {
 } from "./analysis-profile";
 import { createMemoryStorage } from "./memory-storage";
 import {
-  isExpendable,
   LIBRARY_LIMITS,
   planEviction,
   type LibraryLimits,
@@ -69,7 +68,7 @@ export type GameLookup =
   /** The record exists, but not even its PGN could be read. */
   | { status: "damaged" }
   /** The device could not be asked, so the game may well be there. */
-  | { status: "unavailable" };
+  | { status: "unavailable"; problem: StorageUnavailableReason };
 
 export type SavedReviewLookup =
   | { status: "ready"; review: WholeGameReview; completedAt: string }
@@ -232,8 +231,6 @@ export class GameLibrary {
   private readonly saveToDevice: () => boolean;
   private readonly channel: LibraryChannel | null;
   private problem: StorageUnavailableReason | null;
-  /** Set once giving up reviews has made no room for a write. */
-  private freeingIsFutile = false;
 
   constructor(options: GameLibraryOptions) {
     this.storages = {
@@ -301,7 +298,7 @@ export class GameLibrary {
       if (found) return { status: "found", ...found };
     } catch (error) {
       if (!(error instanceof StorageUnavailableError)) throw error;
-      return { status: "unavailable" };
+      return { status: "unavailable", problem: error.reason };
     }
     return { status: damaged ? "damaged" : "missing" };
   }
@@ -737,7 +734,7 @@ export class GameLibrary {
         return { game, status: saved ? "existing" : "added" } as const;
       });
     try {
-      return await this.withRoom(candidate.pgn.length, attempt);
+      return await this.withRoom(attempt);
     } catch (error) {
       if (!(error instanceof StorageUnavailableError)) throw error;
       return "unavailable";
@@ -782,7 +779,7 @@ export class GameLibrary {
         return plan.fits ? ("saved" as const) : ("full" as const);
       });
     try {
-      return await this.withRoom(analysis.evidence.length, attempt);
+      return await this.withRoom(attempt);
     } catch (error) {
       if (!(error instanceof StorageUnavailableError)) throw error;
       return "unavailable";
@@ -815,57 +812,40 @@ export class GameLibrary {
   }
 
   /**
-   * Retries a write once after giving up the oldest evidence. If that was no
-   * help, something else fills the disk, and no more is given up for it.
+   * When the browser is full, only evidence that nothing can be shown from any
+   * more has to go. Giving up reviews could easily be for nothing: a browser
+   * may count what is written at ten times the space that a deletion frees.
    */
-  private async withRoom<T>(
-    neededBytes: number,
-    write: () => Promise<T>,
-  ): Promise<T | "quota"> {
-    try {
-      const result = await write();
-      this.freeingIsFutile = false;
-      return result;
-    } catch (error) {
-      if (!(error instanceof StorageQuotaError)) throw error;
-    }
-    if (this.freeingIsFutile || !(await this.freeEvidence(neededBytes))) {
-      return "quota";
-    }
+  private async withRoom<T>(write: () => Promise<T>): Promise<T | "quota"> {
     try {
       return await write();
     } catch (error) {
       if (!(error instanceof StorageQuotaError)) throw error;
-      this.freeingIsFutile = true;
-      return "quota";
+      return (await this.dropUselessEvidence())
+        ? this.withRoom(write)
+        : "quota";
     }
   }
 
-  private freeEvidence(neededBytes: number): Promise<boolean> {
+  /** Returns whether there was any. */
+  private dropUselessEvidence(): Promise<boolean> {
     return this.run(
       "device",
       ["games", "analyses"],
       "readwrite",
       async (tx) => {
-        const stored = storedEvidence(await this.readGames(tx));
-        const evictable = stored
-          .filter(isExpendable)
-          .reduce((total, { bytes }) => total + bytes, 0);
-        // Browsers reclaim space lazily, so one exact-size slot is rarely
-        // enough. Giving up a quarter at once avoids failing again next time.
-        const { evict } = planEviction({
-          stored,
-          incomingBytes: 0,
-          limits: this.limits,
-          atLeastBytes: Math.min(
-            evictable,
-            Math.max(neededBytes, evictable / 4),
+        const useful = new Set(
+          (await this.readGames(tx)).map(({ contentKey }) =>
+            analysisCacheKey(contentKey),
           ),
-        });
+        );
+        const useless = (await tx.keys("analyses")).filter(
+          (key) => !useful.has(key),
+        );
         // Nothing may be written here: a full browser refuses that even in a
         // transaction that deletes far more.
-        for (const key of evict) await tx.delete("analyses", key);
-        return evict.length > 0;
+        for (const key of useless) await tx.delete("analyses", key);
+        return useless.length > 0;
       },
     );
   }

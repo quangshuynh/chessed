@@ -91,6 +91,18 @@ for (const { name, open, ready } of PAGES) {
       await expect
         .poll(tooWide, { message: `${width} × ${height}`, timeout: 3_000 })
         .toEqual([]);
+      // Parts that scroll on their own make a page that scrolls hard to use.
+      const scrolling = await page.evaluate(() =>
+        [...document.querySelectorAll("main *")]
+          .filter(
+            (element) =>
+              /auto|scroll/.test(getComputedStyle(element).overflowY) &&
+              element.scrollHeight > element.clientHeight + 1,
+          )
+          .map((element) => element.ariaLabel ?? element.className)
+          .filter((name) => name !== "Move history"),
+      );
+      expect(scrolling, `${width} × ${height}`).toEqual([]);
     }
     expect(errors).toEqual([]);
   });
@@ -195,27 +207,40 @@ test("the controls under the board fit the board, whatever its size", async ({
   }
 });
 
-test("on a desktop the board stays put while the review scrolls beside it", async ({
+test("on a desktop the board stays in sight beside the whole review", async ({
   page,
 }) => {
   await openFromLibrary(page, GAME);
-  const panel = page.locator("[data-review-panel]");
   const stack = page.locator("[data-board-stack]");
-  await expect(panel).toBeVisible();
-  for (const [width, height] of SIZES) {
-    if (width < 1024 || height < 600) continue;
+  const moves = page.getByRole("grid", { name: "Move history" });
+  await expect(moves).toBeVisible();
+  for (const [width, height] of [...SIZES, [1180, 746]] as const) {
+    if (width < 1024) continue;
     await page.setViewportSize({ width, height });
-    const size = `${width} × ${height}`;
-    for (const part of [panel, stack]) {
-      const box = (await part.boundingBox())!;
-      expect(box.y, size).toBeGreaterThanOrEqual(-1);
-      expect(box.y + box.height, size).toBeLessThanOrEqual(height + 1);
+    for (const place of ["start", "end"] as const) {
+      await page.locator("[data-review-panel]").evaluate((panel, place) => {
+        if (place === "start") scrollTo(0, 0);
+        else panel.scrollIntoView({ block: "end" });
+      }, place);
+      await expect(stack, `${width} × ${height}, ${place}`).toBeInViewport({
+        ratio: 0.99,
+      });
     }
-    // Whatever does not fit is reachable inside the panel.
-    const last = panel.getByRole("button", { name: /^Black move Qf7/ });
-    await last.scrollIntoViewIfNeeded();
-    await expect(last, size).toBeInViewport();
-    expect(await page.evaluate(() => scrollY), size).toBe(0);
+  }
+  // Without scrolling, a window on a common screen shows most of the moves.
+  for (const [width, height] of [
+    [1920, 1080],
+    [1920, 950],
+    [1440, 900],
+    [1366, 768],
+    [1280, 720],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo(0, 0));
+    const size = `${width} × ${height}`;
+    const { height: tall, y } = (await moves.boundingBox())!;
+    expect(tall, size).toBeGreaterThan(height * 0.55);
+    expect(y + tall, size).toBeLessThan(height);
   }
 });
 

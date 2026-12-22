@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { plural } from "@/components/format";
 import { GameList, GameRow } from "@/components/library/game-list";
 import {
-  isOutOfReach,
+  outOfReach,
   useBrowserLibrary,
   useLibraryListing,
   usePreferences,
@@ -38,16 +38,15 @@ export function PracticeOverview({
   library?: GameLibrary;
 }) {
   const library = useBrowserLibrary(provided, getGameLibrary);
-  const state = useLibraryListing(library);
+  const listing = useLibraryListing(library);
   const { practiceInaccuracies } = usePreferences();
-  if (state.status === "loading") {
+  if (!listing) {
     return <PageWait>Looking for mistakes to practice…</PageWait>;
   }
-  if (state.status === "failed" || isOutOfReach(state.listing)) {
-    return <UnreachableLibrary />;
-  }
+  const problem = outOfReach(listing);
+  if (problem) return <UnreachableLibrary problem={problem} />;
 
-  const { entries } = state.listing;
+  const { entries } = listing;
   const scope = { includeInaccuracies: practiceInaccuracies };
   const agenda = practiceAgenda(entries, scope);
   return agenda.next ? (

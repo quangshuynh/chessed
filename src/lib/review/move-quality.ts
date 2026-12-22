@@ -13,6 +13,10 @@ import type {
 
 export type PlayerColor = "white" | "black";
 
+export function opponentOf(player: PlayerColor): PlayerColor {
+  return player === "white" ? "black" : "white";
+}
+
 export type PlayerRelativeEvaluation =
   | { kind: "centipawns"; perspective: "player"; value: number }
   | {

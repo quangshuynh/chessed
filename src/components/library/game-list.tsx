@@ -10,7 +10,11 @@ import {
 } from "react";
 
 import { GameRibbon } from "@/components/game-ribbon";
-import { describeClock, describeResult } from "@/components/game-text";
+import {
+  describeClock,
+  describeResult,
+  gameName,
+} from "@/components/game-text";
 import { formatDay } from "@/components/format";
 import { PracticeLink } from "@/components/practice/practice-link";
 import { practiceMarks } from "@/components/practice/practice-marks";
@@ -35,9 +39,6 @@ import type { PlayerColor } from "@/lib/review/move-quality";
 import styles from "./game-list.module.css";
 
 const SIDES: readonly PlayerColor[] = ["white", "black"];
-
-export const gameName = (game: Pick<SavedGame, "white" | "black">) =>
-  `${game.white.name} vs ${game.black.name}`;
 
 /** What stands between the reader and this game's review, if anything. */
 function reviewNote(game: SavedGame): string | null {

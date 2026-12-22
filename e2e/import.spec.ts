@@ -127,6 +127,26 @@ test("a file with several games offers a choice, and says what is wrong with one
   await expect(page.getByRole("listitem")).toHaveCount(1);
 });
 
+test("a game pasted without a connection is kept, not lost", async ({
+  context,
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForTimeout(500);
+  await context.setOffline(true);
+  await page.getByRole("textbox", { name: "PGN" }).fill(SHORT_PGN);
+  const open = page.getByRole("button", { name: "Open PGN in review" });
+  await open.click();
+  await expect(page.getByText(/^You are offline/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Alice vs Bob" })).toBeVisible();
+
+  await context.setOffline(false);
+  await open.click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Alice vs Bob" }),
+  ).toBeVisible();
+});
+
 test("the example on the first visit plays through without an engine", async ({
   page,
 }) => {

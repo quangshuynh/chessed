@@ -17,7 +17,6 @@ import {
   deriveExplanationEvidence,
   explainMove,
   explanationReason,
-  explainReviewMoves,
   EXPLANATION_MAXIMUM_DETAILS,
   EXPLANATION_PRINCIPAL_VARIATION_PLIES,
   EXPLANATION_REASON_PRIORITY,
@@ -856,7 +855,7 @@ describe("falsification: the explanation layer must not overclaim", () => {
     const { review } = reviewFor(OPENING, (game) =>
       game.positions.map((_, index) => analyzed(game, index, cp(15 * index))),
     );
-    const text = JSON.stringify(explainReviewMoves(review.moves)).toLowerCase();
+    const text = JSON.stringify(review.moves.map(explainMove)).toLowerCase();
     for (const claim of ["accuracy", "%", "rating", "elo", "performance"]) {
       expect(text).not.toContain(claim);
     }
@@ -868,7 +867,7 @@ describe("falsification: the explanation layer must not overclaim", () => {
         analyzed(game, index, cp(30 - index * 40)),
       ),
     );
-    const text = JSON.stringify(explainReviewMoves(review.moves)).toLowerCase();
+    const text = JSON.stringify(review.moves.map(explainMove)).toLowerCase();
     for (const claim of [
       "dark square",
       "king safety",
@@ -907,7 +906,7 @@ describe("determinism and bounds", () => {
       analyzed(game, 3, cp(-300), { bestMoveUci: "b8c6" }),
       analyzed(game, 4, cp(-300)),
     ]);
-    for (const explanation of explainReviewMoves(review.moves)) {
+    for (const explanation of review.moves.map(explainMove)) {
       expect(EXPLANATION_REASON_PRIORITY).toContain(explanation.reason);
       expect((explanation.details ?? []).length).toBeLessThanOrEqual(
         EXPLANATION_MAXIMUM_DETAILS,
@@ -922,8 +921,8 @@ describe("determinism and bounds", () => {
           analyzed(game, index, cp(40 - index * 30)),
         ),
       ).review;
-    expect(JSON.stringify(explainReviewMoves(build().moves))).toBe(
-      JSON.stringify(explainReviewMoves(build().moves)),
+    expect(JSON.stringify(build().moves.map(explainMove))).toBe(
+      JSON.stringify(build().moves.map(explainMove)),
     );
   });
 

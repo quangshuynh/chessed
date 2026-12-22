@@ -1,9 +1,6 @@
 import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import type { GamePositionAnalysis } from "@/lib/review/interfaces";
-
-function opponentOf(player: ReviewMove["player"]): ReviewMove["player"] {
-  return player === "white" ? "black" : "white";
-}
+import { opponentOf } from "@/lib/review/move-quality";
 
 function positionAfter(
   move: ReviewMove,

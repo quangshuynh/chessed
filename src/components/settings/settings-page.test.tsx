@@ -148,10 +148,25 @@ describe("what is stored", () => {
 });
 
 describe("removing analysis data", () => {
+  it("asks first, because it takes a new analysis to get it back", async () => {
+    const library = await fill(createLibrary());
+    await open(library);
+    await press(/^Remove \d+ KB$/);
+    const question = screen.getByRole("group", { name: /analysis of 1 game/ });
+    expect(question.textContent).toMatch(/analyzed again/);
+    expect(listed("Complete reviews")).toBe("1 of 300");
+    expect(document.activeElement).toBe(button("Keep it"));
+    await press("Keep it");
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(button(/^Remove \d+ KB$/));
+    expect(listed("Complete reviews")).toBe("1 of 300");
+  });
+
   it("keeps games and their results", async () => {
     const library = await fill(createLibrary());
     await open(library);
     await press(/^Remove \d+ KB$/);
+    await press("Remove the analysis");
     expect(listed("Complete reviews")).toBe("0 of 300");
     expect(listed("Games")).toBe("2 of 1,000");
     expect(screen.getByRole("status").textContent).toMatch(

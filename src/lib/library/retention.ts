@@ -26,11 +26,6 @@ export interface StoredEvidence {
   usable: boolean;
 }
 
-/** A favorite keeps its review, but only for as long as it can be shown. */
-export function isExpendable({ favorite, usable }: StoredEvidence): boolean {
-  return !usable || !favorite;
-}
-
 /**
  * Chooses which stored evidence to drop so new evidence fits. Evidence can be
  * recomputed and games cannot, so only evidence is ever given up: first what
@@ -40,22 +35,18 @@ export function planEviction(input: {
   stored: readonly StoredEvidence[];
   incomingBytes: number;
   limits: Pick<LibraryLimits, "maxReviews" | "maxEvidenceBytes">;
-  /** Extra room to free when the browser reports that it is full. */
-  atLeastBytes?: number;
 }): { fits: boolean; evict: string[] } {
-  let count = input.stored.length + (input.incomingBytes > 0 ? 1 : 0);
+  let count = input.stored.length + 1;
   let bytes =
     input.incomingBytes +
     input.stored.reduce((total, evidence) => total + evidence.bytes, 0);
-  let freed = 0;
   const satisfied = () =>
-    count <= input.limits.maxReviews &&
-    bytes <= input.limits.maxEvidenceBytes &&
-    freed >= (input.atLeastBytes ?? 0);
+    count <= input.limits.maxReviews && bytes <= input.limits.maxEvidenceBytes;
 
   const evict: string[] = [];
   const candidates = input.stored
-    .filter(isExpendable)
+    // A favorite keeps its review, but only for as long as it can be shown.
+    .filter(({ favorite, usable }) => !usable || !favorite)
     .sort(
       (left, right) =>
         Number(left.usable) - Number(right.usable) ||
@@ -66,7 +57,6 @@ export function planEviction(input: {
     evict.push(candidate.key);
     count -= 1;
     bytes -= candidate.bytes;
-    freed += candidate.bytes;
   }
   return satisfied() ? { fits: true, evict } : { fits: false, evict: [] };
 }

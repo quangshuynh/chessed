@@ -3,15 +3,10 @@ import Link from "next/link";
 import { PlayerIdentity } from "@/components/review/player-identity";
 import workspace from "@/components/workspace.module.css";
 import type { SavedGame } from "@/lib/library/saved-game";
-import type { PlayerColor } from "@/lib/review/move-quality";
+import { opponentOf, type PlayerColor } from "@/lib/review/move-quality";
 
 import { Board, type BoardProps } from "./board";
 import styles from "./board.module.css";
-
-const OPPOSITE: Record<PlayerColor, PlayerColor> = {
-  white: "black",
-  black: "white",
-};
 
 type MatchBoardProps = BoardProps & { game: Pick<SavedGame, PlayerColor> };
 
@@ -28,7 +23,7 @@ export function MatchBoard({ game, ...board }: MatchBoardProps) {
   );
   return (
     <div className={workspace.stack} data-board-stack>
-      {player(OPPOSITE[orientation], "top")}
+      {player(opponentOf(orientation), "top")}
       <div data-board-orientation={orientation}>
         <Board {...board} />
       </div>

@@ -220,6 +220,30 @@ describe("opening a PGN", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it("does not leave for a page that cannot load without a connection", async () => {
+    const connection = vi.spyOn(window.navigator, "onLine", "get");
+    connection.mockReturnValue(false);
+    const reach = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", reach);
+    const library = createLibrary();
+    await open(library);
+    paste("1. e4 e5 2. Nf3");
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /offline.*in your library/i,
+    );
+    expect(router.push).not.toHaveBeenCalled();
+    expect((await library.listGames()).entries).toHaveLength(1);
+    expect(
+      screen.getByRole<HTMLTextAreaElement>("textbox", { name: /PGN/ }).value,
+    ).toBe("1. e4 e5 2. Nf3");
+
+    // A Chessed running on this very computer needs no network.
+    reach.mockResolvedValue(new Response());
+    fireEvent.click(screen.getByRole("button", { name: "Open PGN in review" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    connection.mockRestore();
+  });
+
   const COLLECTION = `[White "Alice"]
 [Black "Bob"]
 [Date "2026.10.01"]

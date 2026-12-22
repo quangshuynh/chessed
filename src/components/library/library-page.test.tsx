@@ -247,6 +247,31 @@ describe("library page", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
+  it("says when games are left out only because their side is unknown", async () => {
+    const library = createLibrary();
+    await add(library, { searched: "bob", white: "Bob", black: "Carol" });
+    await add(library, { white: "Dave", result: "0-1" });
+    await add(library, { white: "Erin", result: "1/2-1/2" });
+    await open(library);
+    const remark = () => screen.queryByText(/left out/)?.textContent ?? null;
+    expect(remark()).toBeNull();
+
+    choose("Color", "White");
+    expect(names()).toEqual(["Bob vs Carol"]);
+    expect(remark()).toMatch(/^2 games are left out/);
+    choose("Color", "Any");
+    expect(remark()).toBeNull();
+    // Nobody won the draw, whoever they are.
+    choose("Result", "Lost");
+    expect(names()).toEqual([]);
+    expect(remark()).toMatch(/^1 game is left out/);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Player" }), {
+      target: { value: "dave" },
+    });
+    expect(names()).toEqual(["Dave vs Bob"]);
+    expect(remark()).toBeNull();
+  });
+
   it("offers a way back when nothing matches", async () => {
     const library = createLibrary();
     await add(library);
@@ -541,6 +566,7 @@ describe("library page", () => {
         .textContent,
     ).toMatch(/cannot be reached/);
     expect(screen.queryByText("No games yet")).toBeNull();
+    expect(screen.getByText(/keep this site from storing/)).toBeTruthy();
 
     // A game opened meanwhile is listed, next to a word about the others.
     cleanup();
@@ -549,6 +575,30 @@ describe("library page", () => {
     expect(names()).toEqual(["Alice vs Bob"]);
     expect(screen.getByText(/saved games cannot be reached/i)).toBeTruthy();
   });
+
+  it.each([
+    ["blocked", /allow it to/i],
+    ["newer-version", /newer version of Chessed.* reload/i],
+    ["timeout", /close other Chessed tabs/i],
+    ["failed", /reload this page/i],
+  ] as const)(
+    "advises what can help when storage is %s",
+    async (reason, help) => {
+      const library = createLibrary(brokenStorage(reason));
+      const { unmount } = await open(library);
+      const advice = screen.getByRole("alert").textContent!;
+      expect(advice).toMatch(help);
+      // Closing tabs is a nuisance, and only one of these is about them.
+      expect(/other Chessed tabs/.test(advice)).toBe(reason === "timeout");
+      unmount();
+
+      await add(library);
+      await open(library);
+      expect(screen.getByText(help).textContent).toMatch(
+        /only here until then/,
+      );
+    },
+  );
 
   it("shows a long library in parts", async () => {
     const library = createLibrary();

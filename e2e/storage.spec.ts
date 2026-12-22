@@ -57,6 +57,10 @@ test("freeing up space keeps the numbers and asks before analyzing again", async
 
   await page.goto("/settings");
   await page.getByRole("button", { name: /^Remove \d+ KB$/ }).click();
+  await expect(
+    page.getByText(/^Remove the analysis of 2 games\?/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Remove the analysis" }).click();
   await expect(page.getByText("Analysis data was removed.")).toBeFocused();
 
   await page.goto("/library");
@@ -177,7 +181,7 @@ test("a damaged game is rebuilt from its moves, and only without them given up",
 });
 
 test("a library written by a newer Chessed is left alone", async ({ page }) => {
-  await page.goto("/icon.svg");
+  await page.goto("/icon.png");
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -193,6 +197,7 @@ test("a library written by a newer Chessed is left alone", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Your saved games cannot be reached" }),
   ).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("Reload this page");
   const kept = await page.evaluate(
     () =>
       new Promise<number>((resolve, reject) => {

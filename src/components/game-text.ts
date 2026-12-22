@@ -1,19 +1,30 @@
 import { describeTimeControl } from "@/lib/chess/time-control";
-import type { SavedGame } from "@/lib/library/saved-game";
+import { winnerOf, type SavedGame } from "@/lib/library/saved-game";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
 import { formatDay } from "./format";
+
+export const COLOR_NAMES: Record<PlayerColor, string> = {
+  white: "White",
+  black: "Black",
+};
+
+export function gameName({
+  white,
+  black,
+}: Pick<SavedGame, "white" | "black">): string {
+  return `${white.name} vs ${black.name}`;
+}
 
 /** Says who won, or how it went for one side when that side is known. */
 export function describeResult(
   game: Pick<SavedGame, "result">,
   side: PlayerColor | null,
 ): string {
-  if (game.result === "*") return "No result";
-  if (game.result === "1/2-1/2") return "Draw";
-  const winner: PlayerColor = game.result === "1-0" ? "white" : "black";
+  const winner = winnerOf(game.result);
+  if (!winner) return game.result === "*" ? "No result" : "Draw";
   if (side) return winner === side ? "Won" : "Lost";
-  return winner === "white" ? "White won" : "Black won";
+  return `${COLOR_NAMES[winner]} won`;
 }
 
 export function describeClock(

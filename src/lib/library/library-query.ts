@@ -8,7 +8,11 @@ import {
 import { isCurrentAnalysisKey } from "./analysis-profile";
 import type { LibraryEntry } from "./game-library";
 import { REVIEW_SUMMARY_VERSION } from "./saved-analysis";
-import type { SavedGame, SavedReviewSummary } from "./saved-game";
+import {
+  winnerOf,
+  type SavedGame,
+  type SavedReviewSummary,
+} from "./saved-game";
 import type { SavedPractice } from "./saved-practice";
 
 /** Everything a library can be narrowed or ordered by, in display order. */
@@ -189,8 +193,7 @@ function matchesResult(
   if (result === "drawn") return game.result === "1/2-1/2";
   if (result === "unfinished") return game.result === "*";
   if (!side) return false;
-  const winner =
-    game.result === "1-0" ? "white" : game.result === "0-1" ? "black" : null;
+  const winner = winnerOf(game.result);
   return winner !== null && (winner === side) === (result === "won");
 }
 
@@ -303,6 +306,29 @@ export function filterLibrary(
       );
     })
     .sort(comparator(query, scope));
+}
+
+/**
+ * How many games a color or a result leaves out for no other reason than that
+ * nobody can say which of the two players is meant.
+ */
+export function countWithoutSide(
+  entries: readonly LibraryEntry[],
+  query: LibraryQuery,
+  scope: PracticeScope = {},
+): number {
+  const decided = query.result === "won" || query.result === "lost";
+  if (query.side === "any" && !decided) return 0;
+  const others = filterLibrary(
+    entries,
+    { ...query, side: "any", result: decided ? "any" : query.result },
+    scope,
+  );
+  return others.filter(
+    ({ game }) =>
+      !perspectiveOf(game, query.player) &&
+      (!decided || winnerOf(game.result) !== null),
+  ).length;
 }
 
 /** Whoever's Chess.com games were opened last, usually the reader. */

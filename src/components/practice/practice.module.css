@@ -56,9 +56,6 @@
 
 /* The board's arrows, named. */
 .explorer {
-  --attempt-color: #4f8fb3;
-  --best-color: #5f9d6d;
-  --game-color: #c9583f;
   display: grid;
   gap: 0.9rem;
 }
@@ -97,13 +94,13 @@
   forced-color-adjust: none;
 }
 .explorer [data-line="attempt"] .swatch {
-  background: var(--attempt-color);
+  background: var(--line-attempt);
 }
 .explorer [data-line="best"] .swatch {
-  background: var(--best-color);
+  background: var(--line-best);
 }
 .explorer [data-line="game"] .swatch {
-  background: var(--game-color);
+  background: var(--line-game);
 }
 .lineMoves {
   margin: 0 0 0 -0.35rem;
@@ -221,13 +218,6 @@
   color: var(--success);
 }
 
-/* This panel scrolls by itself, which would cut focus rings off at its edge. */
-@media (min-width: 61.25rem) and (min-height: 32rem) {
-  .panel {
-    margin-left: -0.5rem;
-    padding: 0 0.5rem 0.5rem;
-  }
-}
 /* One column: the verdict belongs directly under the board. */
 @media (max-width: 61.24rem) {
   .panel {

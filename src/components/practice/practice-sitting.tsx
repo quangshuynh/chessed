@@ -27,7 +27,7 @@ import { getMoveSound } from "@/lib/chess/move-sound";
 import type { ParsedReviewGame } from "@/lib/chess/types";
 import type { SavedGame } from "@/lib/library/saved-game";
 import type { EngineFactory } from "@/lib/review/interfaces";
-import type { PlayerColor } from "@/lib/review/move-quality";
+import { opponentOf, type PlayerColor } from "@/lib/review/move-quality";
 import type { playNavigationSound } from "@/lib/review/navigation-sound";
 import { readPreferences } from "@/lib/settings/preferences";
 import {
@@ -60,10 +60,6 @@ import { usePracticeSession } from "./use-practice-session";
 const SHOWN_LINE_MOVES = 10;
 /** Most answers are checked before a message about it could be read. */
 const CHECK_NOTICED_AFTER_MS = 350;
-const OPPOSITE: Record<PlayerColor, PlayerColor> = {
-  white: "black",
-  black: "white",
-};
 
 const squaresOf = (uci: string) => ({
   from: uci.slice(0, 2),
@@ -321,7 +317,7 @@ export function PracticeSitting({
             <FlipButton
               orientation={orientation}
               flipped={orientation !== side}
-              onFlip={() => setOrientation((color) => OPPOSITE[color])}
+              onFlip={() => setOrientation(opponentOf)}
             />
           </BoardControls>
         </section>

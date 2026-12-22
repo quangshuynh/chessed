@@ -226,6 +226,22 @@ async function loaded() {
 }
 
 describe("review-page analysis workflow", () => {
+  it("names the browser tab after the game while it is open", async () => {
+    document.title = "Review | Chessed";
+    const { unmount } = renderPage();
+    await loaded();
+    expect(document.title).toBe("Alice vs Bob | Chessed");
+    unmount();
+    expect(document.title).toBe("Review | Chessed");
+
+    const next = renderPage();
+    await loaded();
+    // The next page brings its own title before this one is gone.
+    document.title = "Library | Chessed";
+    next.unmount();
+    expect(document.title).toBe("Library | Chessed");
+  });
+
   const distinctAccuracy: WholeGameReview["accuracy"] = {
     white: { value: 91.2, scoredMoveCount: 3, unavailableMoveCount: 0 },
     black: { value: 73.4, scoredMoveCount: 1, unavailableMoveCount: 1 },
@@ -474,6 +490,17 @@ describe("review-page analysis workflow", () => {
     fireEvent.error(white.querySelector("img")!);
     expect(white.querySelector("img")).toBeNull();
     expect(white.textContent).toContain("W");
+  });
+
+  it("starts a name with a whole character, whatever it is", async () => {
+    const pgn = '[White " 🦊fox"]\n[Black "émile"]\n\n1. e4';
+    renderPage({ session: { ...session, pgn, summary: undefined } });
+    await loaded();
+    const initial = (color: string) =>
+      document.querySelector(`[data-player-color="${color}"] [data-color]`)
+        ?.textContent;
+    expect(initial("white")).toBe("🦊");
+    expect(initial("black")).toBe("É");
   });
 
   it("never queries manual PGN names and renders neutral avatar fallbacks", async () => {

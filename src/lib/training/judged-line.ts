@@ -7,6 +7,7 @@ import type {
   EngineEvaluation,
 } from "@/lib/review/interfaces";
 import {
+  opponentOf,
   toPlayerRelativeEvaluation,
   type PlayerColor,
 } from "@/lib/review/move-quality";
@@ -32,7 +33,6 @@ const LOST = centipawnsToOutcomeExpectation(-TRAINING_POLICY.decidedCentipawns);
 /** The move from the game. Its evaluation comes from the next position. */
 export function gameLine(move: ReviewMove): JudgedLine {
   const { analysisAfter, player, terminalOutcome } = move;
-  const opponent = player === "white" ? "black" : "white";
   return {
     moveUci: move.uci,
     evaluation: move.evaluationAfter,
@@ -44,7 +44,7 @@ export function gameLine(move: ReviewMove): JudgedLine {
           ? null
           : terminalOutcome.result === "win"
             ? player
-            : opponent,
+            : opponentOf(player),
     },
     lineUci: [move.uci, ...(analysisAfter?.principalVariationUci ?? [])],
   };

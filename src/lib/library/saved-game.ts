@@ -17,6 +17,11 @@ import { identifyGame, publishedGameId, safeExternalUrl } from "./identity";
 export const GAME_RESULTS = ["1-0", "0-1", "1/2-1/2", "*"] as const;
 export type GameResult = (typeof GAME_RESULTS)[number];
 
+export function winnerOf(result: GameResult): PlayerColor | null {
+  if (result === "1-0") return "white";
+  return result === "0-1" ? "black" : null;
+}
+
 export interface SavedPlayer {
   name: string;
   rating: number | null;

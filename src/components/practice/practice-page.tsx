@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 
-import { gameFacts } from "@/components/game-text";
+import { gameFacts, gameName } from "@/components/game-text";
 import {
   useBrowserLibrary,
   usePreferences,
@@ -17,6 +17,7 @@ import {
 } from "@/components/review/use-game-review";
 import { UnopenedGame } from "@/components/unopened-game";
 import { useFocusHandover } from "@/components/use-focus-handover";
+import { usePageTitle } from "@/components/use-page-title";
 import { reviewGame } from "@/lib/analysis/review-game";
 import { createStockfishAnalyzer } from "@/lib/analysis/stockfish";
 import { getGameLibrary } from "@/lib/library/browser-library";
@@ -30,7 +31,7 @@ import {
 } from "@/lib/review/evaluation-graph";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import type { EngineFactory } from "@/lib/review/interfaces";
-import type { PlayerColor } from "@/lib/review/move-quality";
+import { opponentOf, type PlayerColor } from "@/lib/review/move-quality";
 import { playNavigationSound } from "@/lib/review/navigation-sound";
 import {
   readReviewSession,
@@ -68,10 +69,6 @@ export interface PracticePageProps {
 }
 
 const SIDES: readonly PlayerColor[] = ["white", "black"];
-const OPPOSITE: Record<PlayerColor, PlayerColor> = {
-  white: "black",
-  black: "white",
-};
 
 export function PracticePage({
   gameId,
@@ -98,17 +95,20 @@ export function PracticePage({
     () => messageRef.current ?? questionRef.current,
   );
 
+  usePageTitle(
+    opened?.status === "found" ? `Practice: ${gameName(opened.game)}` : null,
+  );
+
   if (!library || !opened) return <PageWait>Opening the game…</PageWait>;
-  if (opened.status !== "found") return <UnopenedGame reason={opened.status} />;
+  if (opened.status !== "found") return <UnopenedGame opened={opened} />;
   const { game } = opened;
-  const names = `${game.white.name} vs ${game.black.name}`;
   if (state.status === "checking") {
     return <PageWait>Looking for a saved review…</PageWait>;
   }
   if (state.status !== "complete") {
     return (
       <main className={styles.page} {...handover}>
-        <h1>{names}</h1>
+        <h1>{gameName(game)}</h1>
         <p className={styles.subtitle}>
           Practice uses the positions of a finished review, so this game needs
           to be analyzed first.
@@ -191,7 +191,7 @@ function SideChoice({
         {heading}
       </h1>
       <p className={styles.subtitle}>
-        {game.white.name} vs {game.black.name}. {gameFacts(game)}.
+        {gameName(game)}. {gameFacts(game)}.
       </p>
       {sides.length > 1 && nothing && (
         <p>Neither player made mistakes that call for practice.</p>
@@ -306,7 +306,7 @@ function GamePractice({
         game={game}
         review={review}
         practice={practice}
-        sides={[OPPOSITE[side]]}
+        sides={[opponentOf(side)]}
         onIncludeInaccuracies={
           !practiceInaccuracies && nextPracticeSet(more, outcomes).length > 0
             ? () => {

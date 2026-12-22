@@ -27,14 +27,8 @@ type Outcome = { text: string; tone: "done" | "refused" | "failed" };
 
 export function SettingsPage({ library: provided }: { library?: GameLibrary }) {
   const library = useBrowserLibrary(provided, getGameLibrary);
-  const state = useLibraryListing(library);
+  const listing = useLibraryListing(library);
   const preferences = usePreferences();
-  const listing: LibraryListing | null =
-    state.status === "ready"
-      ? state.listing
-      : state.status === "failed"
-        ? { entries: [], unreadable: [], problem: "failed" }
-        : null;
   const problem = listing && describeStorageProblem(listing);
 
   return (
@@ -75,7 +69,7 @@ export function SettingsPage({ library: provided }: { library?: GameLibrary }) {
               updatePreferences({ practiceInaccuracies })
             }
           >
-            Otherwise only mistakes and blunders become exercises.
+            Otherwise only mistakes, misses and blunders become exercises.
           </Switch>
           <Switch
             name="Play move sounds"
@@ -210,7 +204,7 @@ function Usage({
         ))}
       </dl>
       <p>
-        Games are never removed to make room. When there is none left for
+        Games are never removed to make room. When these limits leave none for
         another review, the analysis of the game you opened longest ago goes
         first, unless it is a favorite. Its accuracy and practice results stay.
       </p>
@@ -259,111 +253,133 @@ function Removal({
   library: GameLibrary;
   listing: LibraryListing;
 }) {
+  // Games out of reach would survive, and this must not claim otherwise.
+  if (problem !== null && problem !== "unsupported") return null;
+  const { evidenceBytes, reviews } = libraryUsage(entries);
+  const games = entries.length + unreadable.length;
+  return (
+    <>
+      <Irreversible
+        title="Free up space"
+        description="Removes what Stockfish found. Accuracy and practice results stay, but opening a review again needs a new analysis."
+        offered={evidenceBytes > 0}
+        action={`Remove ${formatBytes(evidenceBytes)}`}
+        question={`Remove the analysis of ${plural(reviews, "game")}? ${
+          reviews === 1 ? "It has" : "Each has"
+        } to be analyzed again before its review opens.`}
+        confirm="Remove the analysis"
+        keep="Keep it"
+        onConfirm={() =>
+          library.clearEvidence().then(
+            () => ({ text: "Analysis data was removed.", tone: "done" }),
+            () => ({
+              text: "It could not be removed. Try again.",
+              tone: "failed",
+            }),
+          )
+        }
+      />
+      <Irreversible
+        title="Start over"
+        description="Removes every game with its review and practice results from this browser. Your settings stay."
+        offered={games > 0}
+        action="Remove all games"
+        question={
+          games === 1
+            ? "Remove the only saved game with its review and practice results? This cannot be undone."
+            : `Remove all ${games.toLocaleString()} games with their reviews and practice results? This cannot be undone.`
+        }
+        confirm={`Remove ${plural(games, "game")}`}
+        keep={games === 1 ? "Keep it" : "Keep them"}
+        onConfirm={() =>
+          clearHistory(library).then(
+            () => ({ text: "All saved games were removed.", tone: "done" }),
+            () => ({
+              text: "The games could not be removed. Reload this page and try again.",
+              tone: "failed",
+            }),
+          )
+        }
+      />
+    </>
+  );
+}
+
+/** Something that cannot be taken back, so it takes a second answer. */
+function Irreversible({
+  title,
+  description,
+  offered,
+  action,
+  question,
+  confirm,
+  keep,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  /** Where there is nothing to remove, only an outcome is left to show. */
+  offered: boolean;
+  action: string;
+  question: string;
+  confirm: string;
+  keep: string;
+  onConfirm: () => Promise<Outcome>;
+}) {
   const [asking, setAsking] = useState(false);
-  const [freed, setFreed] = useState<Outcome | null>(null);
-  const [removed, setRemoved] = useState<Outcome | null>(null);
-  const askRef = useRef<HTMLButtonElement>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const questionId = useId();
 
-  // Games out of reach would survive, and this must not claim otherwise.
-  if (problem !== null && problem !== "unsupported") return null;
-  const { evidenceBytes } = libraryUsage(entries);
-  const count = entries.length + unreadable.length;
-
   function showQuestion(shown: boolean) {
     flushSync(() => setAsking(shown));
-    (shown ? keepRef : askRef).current?.focus();
+    (shown ? keepRef : actionRef).current?.focus();
   }
-  async function freeSpace() {
-    setFreed(
-      await library.clearEvidence().then(
-        (): Outcome => ({ text: "Analysis data was removed.", tone: "done" }),
-        (): Outcome => ({
-          text: "It could not be removed. Try again.",
-          tone: "failed",
-        }),
-      ),
-    );
-  }
-  async function removeAll() {
-    const outcome = await clearHistory(library).then(
-      (): Outcome => ({ text: "All saved games were removed.", tone: "done" }),
-      (): Outcome => ({
-        text: "The games could not be removed. Reload this page and try again.",
-        tone: "failed",
-      }),
-    );
+  async function proceed() {
+    setOutcome(await onConfirm());
     setAsking(false);
-    setRemoved(outcome);
   }
 
+  if (asking) {
+    return (
+      <div
+        className={styles.question}
+        role="group"
+        aria-labelledby={questionId}
+      >
+        <p id={questionId}>{question}</p>
+        <button
+          type="button"
+          className="button button-danger"
+          onClick={() => void proceed()}
+        >
+          {confirm}
+        </button>
+        <button
+          ref={keepRef}
+          type="button"
+          className="button"
+          onClick={() => showQuestion(false)}
+        >
+          {keep}
+        </button>
+      </div>
+    );
+  }
+  if (!offered && !outcome) return null;
   return (
-    <>
-      {(evidenceBytes > 0 || freed) && (
-        <Row
-          title="Free up space"
-          description="Removes what Stockfish found. Accuracy and practice results stay, but opening a review again needs a new analysis."
-          outcome={freed}
+    <Row title={title} description={description} outcome={outcome}>
+      {offered && (
+        <button
+          ref={actionRef}
+          type="button"
+          className="button"
+          onClick={() => showQuestion(true)}
         >
-          {evidenceBytes > 0 && (
-            <button
-              type="button"
-              className="button"
-              onClick={() => void freeSpace()}
-            >
-              Remove {formatBytes(evidenceBytes)}
-            </button>
-          )}
-        </Row>
+          {action}
+        </button>
       )}
-      {asking ? (
-        <div
-          className={styles.question}
-          role="group"
-          aria-labelledby={questionId}
-        >
-          <p id={questionId}>
-            {count === 1
-              ? "Remove the only saved game with its review and practice results? This cannot be undone."
-              : `Remove all ${count.toLocaleString()} games with their reviews and practice results? This cannot be undone.`}
-          </p>
-          <button
-            type="button"
-            className="button button-danger"
-            onClick={() => void removeAll()}
-          >
-            Remove {plural(count, "game")}
-          </button>
-          <button
-            ref={keepRef}
-            type="button"
-            className="button"
-            onClick={() => showQuestion(false)}
-          >
-            {count === 1 ? "Keep it" : "Keep them"}
-          </button>
-        </div>
-      ) : (
-        (count > 0 || removed) && (
-          <Row
-            title="Start over"
-            description="Removes every game with its review and practice results from this browser. Your settings stay."
-            outcome={removed}
-          >
-            {count > 0 && (
-              <button
-                ref={askRef}
-                type="button"
-                className="button"
-                onClick={() => showQuestion(true)}
-              >
-                Remove all games
-              </button>
-            )}
-          </Row>
-        )
-      )}
-    </>
+    </Row>
   );
 }

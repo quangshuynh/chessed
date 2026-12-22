@@ -31,6 +31,10 @@
   --board-selected: rgb(255 214 140 / 0.62);
   --board-hint: #ffd68c;
   --board-drop: #fff6e8;
+  /* A move on the board is an arrow, and in a list the same color again. */
+  --line-attempt: #4f8fb3;
+  --line-best: #5f9d6d;
+  --line-game: #c9583f;
   --board-check: radial-gradient(
     circle,
     rgb(214 40 28 / 0.95) 0 22%,
@@ -55,7 +59,6 @@
   --success-surface: #22302a;
   --success-border: #46704f;
   --caution: #ffd98f;
-  --caution-surface: #332b1d;
   --caution-border: #7a6433;
   --danger: #ffb4ab;
   --danger-surface: #3a2424;
@@ -64,7 +67,7 @@
   --info-surface: #2c2824;
   --info-border: #5d5147;
 
-  --page-width: 88rem;
+  --page-width: 92rem;
   --page-gutter: 1.25rem;
   --radius-control: 0.45rem;
   --radius-panel: 0.65rem;
@@ -276,6 +279,10 @@ kbd {
 
 .site-content {
   flex: 1;
+}
+/* Where "Skip to content" leads. A ring around a whole page says nothing. */
+.site-content:focus-visible {
+  outline: none;
 }
 
 .skip-link {

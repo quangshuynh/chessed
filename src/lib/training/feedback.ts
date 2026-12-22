@@ -8,10 +8,11 @@ import {
   toPlayerRelativeEvaluation,
   type PlayerColor,
 } from "@/lib/review/move-quality";
+import type { ErrorLabel } from "@/lib/review/shown-label";
 
 import type { AttemptGrade, AttemptJudgement } from "./judge-attempt";
 import { asksForMate, forcedMateFor, isLost, isWon } from "./judged-line";
-import type { PracticeKind, PracticePosition } from "./practice-positions";
+import type { PracticePosition } from "./practice-positions";
 
 export interface PracticeFeedback {
   tone: "success" | "partial" | "miss" | "neutral";
@@ -19,7 +20,7 @@ export interface PracticeFeedback {
   detail: string;
 }
 
-const TASKS: Record<PracticeKind, string> = {
+const TASKS: Record<ErrorLabel, string> = {
   blunder: "The move played here was a blunder. Find a stronger one.",
   mistake: "The move played here was a mistake. Find a stronger one.",
   inaccuracy: "The move played here was an inaccuracy. Find a stronger one.",

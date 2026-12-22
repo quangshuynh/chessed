@@ -8,7 +8,7 @@ import {
   FlipButton,
   StepControls,
 } from "@/components/board/board-controls";
-import { externalLinkLabel, gameFacts } from "@/components/game-text";
+import { externalLinkLabel, gameFacts, gameName } from "@/components/game-text";
 import { FavoriteButton } from "@/components/library/favorite-button";
 import {
   useBrowserLibrary,
@@ -17,6 +17,7 @@ import {
 import { PageWait } from "@/components/page-message";
 import { UnopenedGame } from "@/components/unopened-game";
 import { useFocusHandover } from "@/components/use-focus-handover";
+import { usePageTitle } from "@/components/use-page-title";
 import { useStepKeys } from "@/components/use-step-keys";
 import workspace from "@/components/workspace.module.css";
 import { reviewGame } from "@/lib/analysis/review-game";
@@ -26,16 +27,17 @@ import { getGameLibrary } from "@/lib/library/browser-library";
 import type { GameLibrary } from "@/lib/library/game-library";
 import { progressThrough } from "@/lib/library/library-query";
 import type { FoundGame } from "@/lib/library/open-game";
-import type { SavedGame } from "@/lib/library/saved-game";
+import { winnerOf } from "@/lib/library/saved-game";
 import { buildEvaluationGraph } from "@/lib/review/evaluation-graph";
 import { summarizeGame } from "@/lib/review/game-summary";
 import type { EngineFactory } from "@/lib/review/interfaces";
-import type { PlayerColor } from "@/lib/review/move-quality";
+import { opponentOf, type PlayerColor } from "@/lib/review/move-quality";
 import { playNavigationSound } from "@/lib/review/navigation-sound";
 import {
   readReviewSession,
   type ReviewSessionPayload,
 } from "@/lib/review/session-store";
+import { errorLabel } from "@/lib/review/shown-label";
 import { readPreferences, updatePreferences } from "@/lib/settings/preferences";
 import type { ChessComPlayerProfile } from "@/lib/sources/chesscom/types";
 import { selectPracticePositions } from "@/lib/training/practice-positions";
@@ -51,7 +53,6 @@ import { MoveList } from "./move-list";
 import { MoveReview } from "./move-review";
 import { PlayerIdentity, type AccuracyState } from "./player-identity";
 import { ReviewActions } from "./review-actions";
-import { moveLabel } from "./review-format";
 import styles from "./review-page.module.css";
 import { ReviewStatus } from "./review-status";
 import {
@@ -79,16 +80,6 @@ export interface ReviewPageProps {
 }
 
 const SUMMARY_ID = "game-summary";
-const OPPOSITE: Record<PlayerColor, PlayerColor> = {
-  white: "black",
-  black: "white",
-};
-const WINNERS: Partial<Record<SavedGame["result"], PlayerColor>> = {
-  "1-0": "white",
-  "0-1": "black",
-};
-/** Moves with a clearly better alternative worth drawing on the board. */
-const SHOWS_BEST_MOVE = new Set(["inaccuracy", "mistake", "blunder", "miss"]);
 const ACCURACY_STATES: Record<GameReviewState["status"], AccuracyState> = {
   checking: "idle",
   idle: "idle",
@@ -119,8 +110,10 @@ export function ReviewPage({
     reviewRunner,
   });
 
+  usePageTitle(opened?.status === "found" ? gameName(opened.game) : null);
+
   if (!library || !opened) return <PageWait>Opening the game…</PageWait>;
-  if (opened.status !== "found") return <UnopenedGame reason={opened.status} />;
+  if (opened.status !== "found") return <UnopenedGame opened={opened} />;
   return (
     <GameReview
       // A different link starts over: position, orientation, and messages.
@@ -219,7 +212,7 @@ function GameReview({
     [review],
   );
   const summary = useMemo(
-    () => (review ? summarizeGame(review, WINNERS[game.result] ?? null) : null),
+    () => (review ? summarizeGame(review, winnerOf(game.result)) : null),
     [game.result, review],
   );
   const offer = useMemo((): PracticeOffer | null => {
@@ -238,7 +231,7 @@ function GameReview({
   const reviewedMove = review?.moves[currentPly - 1];
   const arrows = useMemo((): BoardArrow[] => {
     const best = reviewedMove?.bestMoveUci;
-    return best && SHOWS_BEST_MOVE.has(moveLabel(reviewedMove).key)
+    return best && errorLabel(reviewedMove)
       ? [{ from: best.slice(0, 2), to: best.slice(2, 4), tone: "best" }]
       : [];
   }, [reviewedMove]);
@@ -268,7 +261,8 @@ function GameReview({
   }
 
   function renderPlayer(boardSide: "top" | "bottom") {
-    const color = boardSide === "bottom" ? bottomColor : OPPOSITE[bottomColor];
+    const color =
+      boardSide === "bottom" ? bottomColor : opponentOf(bottomColor);
     return (
       <div
         className={styles.players}
@@ -290,7 +284,7 @@ function GameReview({
     );
   }
 
-  const players = `${game.white.name} vs ${game.black.name}`;
+  const players = gameName(game);
   return (
     <main className={workspace.page} {...handover}>
       <div className={workspace.layout}>
@@ -357,7 +351,7 @@ function GameReview({
             <FlipButton
               orientation={bottomColor}
               flipped={bottomColor === "black"}
-              onFlip={() => setBottomColor((color) => OPPOSITE[color])}
+              onFlip={() => setBottomColor(opponentOf)}
             />
           </BoardControls>
         </section>

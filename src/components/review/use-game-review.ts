@@ -186,7 +186,10 @@ export function useGameReview(options: {
       const opened = await openGame(id, {
         library: source,
         readSession,
-      }).catch((): OpenedGame => ({ status: "unavailable" }));
+      }).catch((): OpenedGame => ({
+        status: "unavailable",
+        problem: "failed",
+      }));
       if (!active) return;
       setSnapshot({
         id,

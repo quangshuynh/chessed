@@ -23,16 +23,10 @@ import { boardEntry, BoardKeys } from "./board-keys";
 import styles from "./board.module.css";
 import { PromotionChooser } from "./promotion-chooser";
 
-const ARROW_COLORS = {
-  best: "#5f9d6d",
-  game: "#c9583f",
-  attempt: "#4f8fb3",
-} as const;
-
 export interface BoardArrow {
   from: string;
   to: string;
-  tone: keyof typeof ARROW_COLORS;
+  tone: "attempt" | "best" | "game";
 }
 
 export interface BoardProps {
@@ -199,7 +193,7 @@ export function Board({
             arrows: arrows?.map(({ from, to, tone }) => ({
               startSquare: from,
               endSquare: to,
-              color: ARROW_COLORS[tone],
+              color: `var(--line-${tone})`,
             })),
             showAnimations: !reducedMotion,
             animationDurationInMs: 180,

@@ -132,7 +132,7 @@ describe("opening a game by its id", () => {
       library: createLibrary(broken),
       readSession: noSession,
     });
-    expect(lost).toEqual({ status: "unavailable" });
+    expect(lost).toEqual({ status: "unavailable", problem: "failed" });
   });
 
   it("does not pretend a game is missing after a single failed read", async () => {
@@ -140,7 +140,7 @@ describe("opening a game by its id", () => {
     const library = createLibrary(device);
     const open = () => openGame("nowhere", { library, readSession: noSession });
     faults.left = 1;
-    expect(await open()).toEqual({ status: "unavailable" });
+    expect(await open()).toEqual({ status: "unavailable", problem: "failed" });
     expect(await open()).toEqual({ status: "missing" });
   });
 
@@ -154,7 +154,7 @@ describe("opening a game by its id", () => {
         library: createLibrary(blocked),
         readSession: noSession,
       }),
-    ).toEqual({ status: "unavailable" });
+    ).toEqual({ status: "unavailable", problem: "blocked" });
   });
 });
 
