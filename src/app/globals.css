@@ -9,7 +9,9 @@
   --surface-hover: #35353a;
   --surface-sunken: #18181a;
   --border: #37373b;
-  --border-strong: #5a5a61;
+  /* Outlines that alone show a control: 3:1 or more on page and panels. */
+  --border-strong: #707078;
+  --border-hover: #8e8e97;
   --text: #f3f3f1;
   --text-muted: #a9a9a4;
 
@@ -155,7 +157,7 @@ textarea {
 }
 .button:hover:not(:disabled) {
   background: var(--surface-hover);
-  border-color: #75757d;
+  border-color: var(--border-hover);
 }
 .button:disabled {
   color: #85857f;
@@ -223,7 +225,7 @@ textarea {
   color: #8d8d87;
 }
 .field:hover {
-  border-color: #75757d;
+  border-color: var(--border-hover);
 }
 
 .notice {

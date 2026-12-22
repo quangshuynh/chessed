@@ -82,3 +82,12 @@
   outline-offset: -3px;
   background: rgb(255 107 26 / 0.35);
 }
+
+.linked {
+  position: relative;
+}
+.linked > a {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}

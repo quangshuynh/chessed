@@ -24,6 +24,8 @@ import { gameName, GameList, GameRow } from "./game-list";
 import { LibraryFilters, LibrarySort } from "./library-filters";
 import styles from "./library-page.module.css";
 import {
+  describeSavingProblem,
+  isOutOfReach,
   useBrowserLibrary,
   useLibraryListing,
   usePreferences,
@@ -39,30 +41,10 @@ export function LibraryPage({ library: provided }: { library?: GameLibrary }) {
   if (!library || state.status === "loading") {
     return <PageMessage>Opening your library…</PageMessage>;
   }
-  if (state.status === "failed") return <UnreachableLibrary />;
-  return <Library library={library} listing={state.listing} />;
-}
-
-/** Why games opened now will not be here next time, or null when they will. */
-function useSavingProblem(library: GameLibrary): string | null {
-  const { saveGames } = usePreferences();
-  const [unavailable, setUnavailable] = useState(false);
-  useEffect(() => {
-    let active = true;
-    library.deviceProblem().then(
-      (problem) => active && setUnavailable(problem !== null),
-      () => active && setUnavailable(true),
-    );
-    return () => {
-      active = false;
-    };
-  }, [library]);
-  if (unavailable) {
-    return "This browser does not let Chessed store anything, so games are only here until you close this tab.";
+  if (state.status === "failed" || isOutOfReach(state.listing)) {
+    return <UnreachableLibrary />;
   }
-  return saveGames
-    ? null
-    : "Saving is turned off in Settings, so games you open now are only here until you close this tab.";
+  return <Library library={library} listing={state.listing} />;
 }
 
 function Library({
@@ -73,9 +55,9 @@ function Library({
   listing: LibraryListing;
 }) {
   const { entries, unreadable } = listing;
-  const { practiceInaccuracies } = usePreferences();
-  const scope = { includeInaccuracies: practiceInaccuracies };
-  const savingProblem = useSavingProblem(library);
+  const preferences = usePreferences();
+  const scope = { includeInaccuracies: preferences.practiceInaccuracies };
+  const savingProblem = describeSavingProblem(listing, preferences);
   const [query, setQuery] = useLibraryQuery();
   const [removed, setRemoved] = useState<{
     game: SavedGame;

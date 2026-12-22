@@ -16,7 +16,11 @@ import {
   type PracticeScope,
 } from "@/lib/library/library-query";
 import { practiceSides } from "@/lib/library/practice-agenda";
-import type { SavedGame } from "@/lib/library/saved-game";
+import type {
+  ImportPreview,
+  SavedGame,
+  SavedReviewSummary,
+} from "@/lib/library/saved-game";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
 import styles from "./game-list.module.css";
@@ -41,10 +45,10 @@ function reviewNote(game: SavedGame): string | null {
 }
 
 /**
- * Saved games as rows, which arrange themselves by the width they are given.
- * Only as many as are quick to show appear at once.
+ * Games as rows, which arrange themselves by the width they are given. Only as
+ * many as are quick to show appear at once.
  */
-export function GameList({
+export function GameList<Entry>({
   label,
   entries,
   size,
@@ -53,12 +57,12 @@ export function GameList({
   children: renderRow,
 }: {
   label: string;
-  entries: readonly LibraryEntry[];
+  entries: readonly Entry[];
   size: number;
   /** Shows the names of the columns where the rows have any. */
   columnNames?: boolean;
   listRef?: Ref<HTMLUListElement>;
-  children: (entry: LibraryEntry) => ReactNode;
+  children: (entry: Entry, index: number) => ReactNode;
 }) {
   const [shown, setShown] = useState(size);
   const rows = entries.slice(0, shown);
@@ -92,29 +96,32 @@ export function GameList({
   );
 }
 
-/** One saved game, readable at a glance and open with one click anywhere. */
-export function GameRow({
-  entry,
+/** What has to happen before a row's review can open, and how that went. */
+export interface RowOpening {
+  open: () => void;
+  /** The reader is pointing at this game, by pointer or keyboard. */
+  point: () => void;
+  state: "opening" | { problem: string } | null;
+}
+
+/** What every row has: both players, how the game went, and a way in. */
+function Row({
+  id,
+  game,
   side,
-  scope,
-  controls,
+  summary,
+  home,
+  opening,
+  children,
 }: {
-  entry: LibraryEntry;
-  /** Whose game it is to the reader, or null when nobody can say. */
+  id?: string;
+  game: ImportPreview;
   side: PlayerColor | null;
-  scope: PracticeScope;
-  controls?: ReactNode;
+  summary: SavedReviewSummary | null;
+  home?: LibraryEntry["home"];
+  opening?: RowOpening;
+  children?: ReactNode;
 }) {
-  const { game, home, practice } = entry;
-  const summary = currentSummary(game);
-  const note = reviewNote(game);
-  const sides = practiceSides({ playerColor: side });
-  const progress = (color: PlayerColor) =>
-    practiceProgress(entry, color, scope) ?? {
-      total: 0,
-      solved: 0,
-      remaining: 0,
-    };
   const facts = [
     describeClock(game),
     formatDay(game.playedOn),
@@ -122,12 +129,26 @@ export function GameRow({
   ].filter((fact) => fact !== null);
 
   return (
-    <li className={styles.row} data-game-id={game.id}>
-      <Link
-        href={`/review/${encodeURIComponent(game.id)}`}
-        className={styles.cover}
-        aria-label={gameName(game)}
-      />
+    <li
+      className={styles.row}
+      data-game-id={id}
+      onPointerEnter={opening?.point}
+      onFocus={opening?.point}
+    >
+      {opening ? (
+        <button
+          type="button"
+          className={styles.cover}
+          aria-label={gameName(game)}
+          onClick={opening.open}
+        />
+      ) : (
+        <Link
+          href={`/review/${encodeURIComponent(id ?? "")}`}
+          className={styles.cover}
+          aria-label={gameName(game)}
+        />
+      )}
       <div className={styles.players}>
         {SIDES.map((color) => (
           <Fragment key={color}>
@@ -156,6 +177,68 @@ export function GameRow({
       <p className={styles.facts}>
         <strong>{describeResult(game, side)}</strong> {facts.join(", ")}
       </p>
+      {children}
+      {opening?.state && (
+        <p
+          className={styles.opening}
+          role={opening.state === "opening" ? "status" : "alert"}
+        >
+          {opening.state === "opening" ? "Opening…" : opening.state.problem}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** A game that has been found but not saved. Opening it brings it in. */
+export function FoundGameRow({
+  game,
+  opening,
+}: {
+  game: ImportPreview;
+  opening: RowOpening;
+}) {
+  return (
+    <Row game={game} side={game.playerColor} summary={null} opening={opening} />
+  );
+}
+
+/** One saved game, readable at a glance and open with one click anywhere. */
+export function GameRow({
+  entry,
+  side,
+  scope,
+  controls,
+  opening,
+}: {
+  entry: LibraryEntry;
+  /** Whose game it is to the reader, or null when nobody can say. */
+  side: PlayerColor | null;
+  scope: PracticeScope;
+  controls?: ReactNode;
+  /** For a saved game that was found again, and has news to bring in. */
+  opening?: RowOpening;
+}) {
+  const { game, home, practice } = entry;
+  const summary = currentSummary(game);
+  const note = reviewNote(game);
+  const sides = practiceSides({ playerColor: side });
+  const progress = (color: PlayerColor) =>
+    practiceProgress(entry, color, scope) ?? {
+      total: 0,
+      solved: 0,
+      remaining: 0,
+    };
+
+  return (
+    <Row
+      id={game.id}
+      game={game}
+      side={side}
+      summary={summary}
+      home={home}
+      opening={opening}
+    >
       <div className={styles.review}>
         {summary && (
           <GameRibbon
@@ -187,6 +270,6 @@ export function GameRow({
         </div>
       )}
       {controls && <div className={styles.controls}>{controls}</div>}
-    </li>
+    </Row>
   );
 }

@@ -50,6 +50,27 @@ export function useLibraryListing(library: GameLibrary | null): ListingState {
   return state;
 }
 
+/** Games may exist that this page cannot see, so it must not say otherwise. */
+export function isOutOfReach({ entries, problem }: LibraryListing): boolean {
+  return entries.length === 0 && problem !== null && problem !== "unsupported";
+}
+
+/** Why games opened now will not be here next time, or null when they will. */
+export function describeSavingProblem(
+  { problem }: LibraryListing,
+  { saveGames }: Preferences,
+): string | null {
+  if (problem === "unsupported") {
+    return "This browser does not let Chessed store anything, so games are only here until you close this tab.";
+  }
+  if (problem) {
+    return "Your saved games cannot be reached right now. Close other Chessed tabs and reload this page. Until then, games you open are only here until you close this tab.";
+  }
+  return saveGames
+    ? null
+    : "Saving is turned off in Settings, so games you open now are only here until you close this tab.";
+}
+
 export function usePreferences(): Preferences {
   return useSyncExternalStore(
     subscribeToPreferences,

@@ -11,6 +11,7 @@ import {
 
 import type { BoardArrow } from "@/components/board/board";
 import { focusBoard } from "@/components/board/board-keys";
+import { MatchBoard } from "@/components/board/match-board";
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
 import { reviewNavigationStep } from "@/components/review/keyboard-navigation";
 import workspace from "@/components/workspace.module.css";
@@ -45,7 +46,6 @@ import type { PracticeSession } from "@/lib/training/practice-session";
 
 import { LineExplorer } from "./line-explorer";
 import { MoveEntry } from "./move-entry";
-import { PracticeBoard } from "./practice-board";
 import styles from "./practice.module.css";
 import { usePracticeSession } from "./use-practice-session";
 
@@ -265,7 +265,8 @@ export function PracticeSitting({
           className={workspace.board}
           aria-label="Practice board"
         >
-          <PracticeBoard
+          <MatchBoard
+            id="practice-board"
             game={game}
             fen={fen}
             orientation={orientation}

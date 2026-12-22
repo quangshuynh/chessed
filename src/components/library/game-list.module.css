@@ -36,6 +36,10 @@ li.row:hover {
 .cover {
   position: absolute;
   inset: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 .cover:focus-visible {
   outline-offset: -3px;
@@ -121,6 +125,16 @@ li.row:hover {
   grid-row: 1;
   justify-self: end;
   display: flex;
+}
+
+.row .opening {
+  grid-column: 1 / -1;
+  padding-top: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+.row .opening[role="alert"] {
+  color: var(--danger);
 }
 
 .header {

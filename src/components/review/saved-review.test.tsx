@@ -216,7 +216,7 @@ describe("a review that survives the page", () => {
     fireEvent.click(await button("Analyze Game"));
     expect(
       await screen.findByText(
-        /Kept in this tab only.*does not let Chessed store/,
+        /Kept in this tab only.*cannot store anything/,
       ),
     ).toBeTruthy();
   });

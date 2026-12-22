@@ -25,12 +25,11 @@ export interface ReviewSessionPayload {
 const STORAGE_KEY = "chessed.review.sessions.v1";
 const MAX_STORED_SESSIONS = 25;
 
-export function saveReviewSession(payload: ReviewSessionPayload): string {
-  if (typeof window === "undefined") {
-    throw new Error("Review sessions are only available in the browser.");
-  }
-
-  const sessionId = crypto.randomUUID();
+/** Keeps a game for as long as this tab lives, reloads included. */
+export function saveReviewSession(
+  sessionId: string,
+  payload: ReviewSessionPayload,
+): void {
   const currentSessions = readAllReviewSessions();
 
   currentSessions[sessionId] = payload;
@@ -45,8 +44,6 @@ export function saveReviewSession(payload: ReviewSessionPayload): string {
     STORAGE_KEY,
     JSON.stringify(Object.fromEntries(sortedEntries)),
   );
-
-  return sessionId;
 }
 
 export function readReviewSession(

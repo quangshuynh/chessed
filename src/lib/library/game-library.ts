@@ -94,6 +94,8 @@ export interface LibraryListing {
   entries: LibraryEntry[];
   /** Ids of stored records that could not be read or rebuilt. */
   unreadable: string[];
+  /** Why games on this device are missing here, or null when none are. */
+  problem: StorageUnavailableReason | null;
 }
 
 export interface LibraryUsage {
@@ -316,7 +318,11 @@ export class GameLibrary {
         }
       }
     }
-    return { entries: [...entries.values()], unreadable };
+    return {
+      entries: [...entries.values()],
+      unreadable,
+      problem: this.problem,
+    };
   }
 
   async markOpened(id: string): Promise<void> {

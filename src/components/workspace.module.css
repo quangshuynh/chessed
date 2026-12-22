@@ -31,12 +31,12 @@
 }
 .header h1 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: var(--title-size, 1.35rem);
   letter-spacing: -0.015em;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.header p {
+.header h1 + p {
   margin: 0.15rem 0 0;
   color: var(--text-muted);
 }
@@ -113,10 +113,16 @@
 }
 /* Tall enough for a workspace that fills the screen and scrolls inside. */
 @media (min-width: 61.25rem) and (min-height: 32rem) {
-  .layout {
+  .layout:not(.flowing) {
     height: calc(100dvh - 5.5rem);
   }
-  .side {
+  .layout:not(.flowing) > .side {
     overflow-y: auto;
+  }
+  /* A page to read rather than to work on scrolls as a whole. */
+  .flowing > .board {
+    position: sticky;
+    top: 0.75rem;
+    align-self: start;
   }
 }

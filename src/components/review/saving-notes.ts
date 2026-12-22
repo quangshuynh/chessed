@@ -9,7 +9,7 @@ import type {
 
 const TAB_REASONS: Record<TabOnlyReason, string> = {
   disabled: "saving is turned off in Settings.",
-  unavailable: "this browser does not let Chessed store anything.",
+  unavailable: "Chessed cannot store anything in this browser right now.",
   "library-full":
     "your library is full. Remove games you no longer need to make room.",
   quota: "the browser has no storage space left for Chessed.",

@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameLibrary } from "@/lib/library/game-library";
 import { createMemoryStorage } from "@/lib/library/memory-storage";
 import { readPreferences } from "@/lib/settings/preferences";
+import { brokenStorage } from "@/test-support/broken-storage";
 import { cp, scriptedReview } from "@/test-support/review-fixtures";
 
 import { PracticeOverview } from "./practice-overview";
@@ -270,5 +271,11 @@ describe("practice overview", () => {
     expect(heading()).toBe("Practice");
     expect(screen.queryByTestId("board")).toBeNull();
     expect(link("Practice your mistake")).toBeTruthy();
+  });
+
+  it("does not claim there are no games when they are out of reach", async () => {
+    await open(new GameLibrary({ device: brokenStorage() }));
+    expect(screen.getByRole("alert").textContent).toMatch(/cannot be reached/);
+    expect(screen.queryByRole("heading")).toBeNull();
   });
 });

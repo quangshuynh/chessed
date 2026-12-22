@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { plural } from "@/components/format";
-import { GameRibbon } from "@/components/game-ribbon";
-import { gameFacts } from "@/components/game-text";
 import { GameList, GameRow } from "@/components/library/game-list";
 import {
+  isOutOfReach,
   useBrowserLibrary,
   useLibraryListing,
   usePreferences,
@@ -18,22 +17,16 @@ import { getGameLibrary } from "@/lib/library/browser-library";
 import type { GameLibrary, LibraryEntry } from "@/lib/library/game-library";
 import {
   currentSummary,
-  practicePlies,
-  practiceProgress,
   type PracticeScope,
 } from "@/lib/library/library-query";
 import {
   practiceAgenda,
-  practiceSides,
-  taskPosition,
   type PracticeAgenda,
   type PracticeTask,
 } from "@/lib/library/practice-agenda";
 import { updatePreferences } from "@/lib/settings/preferences";
 
-import { PracticeBoard } from "./practice-board";
-import { practiceHref, PracticeLink, practiceTitle } from "./practice-link";
-import { practiceMarks } from "./practice-marks";
+import { NextExercise, NextPosition } from "./next-exercise";
 import styles from "./practice.module.css";
 
 const ROWS_PER_PART = 10;
@@ -50,7 +43,9 @@ export function PracticeOverview({
   if (state.status === "loading") {
     return <PageMessage>Looking for mistakes to practice…</PageMessage>;
   }
-  if (state.status === "failed") return <UnreachableLibrary />;
+  if (state.status === "failed" || isOutOfReach(state.listing)) {
+    return <UnreachableLibrary />;
+  }
 
   const { entries } = state.listing;
   const scope = { includeInaccuracies: practiceInaccuracies };
@@ -71,9 +66,6 @@ function Waiting({
   next: PracticeTask;
   scope: PracticeScope;
 }) {
-  const { entry, ply, side } = next;
-  const { game, practice } = entry;
-  const position = useMemo(() => taskPosition(next), [next]);
   return (
     <main className={workspace.page}>
       <div className={workspace.layout}>
@@ -86,50 +78,13 @@ function Waiting({
             </p>
           </div>
         </header>
-        {position && (
-          <section className={workspace.board} aria-label="Next position">
-            <div className={styles.preview}>
-              <PracticeBoard game={game} orientation={side} {...position} />
-              {/* For whoever reaches for a piece; the button says the same. */}
-              <Link
-                href={practiceHref(game.id, side)}
-                aria-hidden="true"
-                tabIndex={-1}
-              />
-            </div>
-          </section>
-        )}
+        <NextPosition task={next} />
         <div className={`${workspace.side} ${styles.panel}`}>
-          <section className={styles.lead}>
-            <h2>{practiceTitle(game, side)}</h2>
-            <p>{gameFacts(game)}</p>
-            <GameRibbon
-              trace={currentSummary(game)?.evaluationTrace ?? []}
-              marks={practiceMarks(
-                practicePlies(game, side, scope) ?? [],
-                practice[side]?.outcomes,
-                ply,
-              )}
-            />
-            <div className={styles.actions}>
-              {practiceSides(game).map((color) => {
-                const progress = practiceProgress(entry, color, scope);
-                return (
-                  progress && (
-                    <PracticeLink
-                      key={color}
-                      game={game}
-                      side={color}
-                      progress={progress}
-                      className={
-                        color === side ? "button button-primary" : "button"
-                      }
-                    />
-                  )
-                );
-              })}
-            </div>
-          </section>
+          <NextExercise
+            task={next}
+            scope={scope}
+            linkClass="button button-primary"
+          />
           <Games
             title="More games to practice"
             entries={waiting.slice(1)}

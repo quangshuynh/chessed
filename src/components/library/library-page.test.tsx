@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameLibrary } from "@/lib/library/game-library";
 import { createMemoryStorage } from "@/lib/library/memory-storage";
 import { updatePreferences } from "@/lib/settings/preferences";
+import { brokenStorage } from "@/test-support/broken-storage";
 import { cp, scriptedReview } from "@/test-support/review-fixtures";
 
 import { LibraryPage } from "./library-page";
@@ -392,6 +393,20 @@ describe("library page", () => {
     updatePreferences({ saveGames: false });
     await open(createLibrary());
     expect(screen.getByText(/saving is turned off/i)).toBeTruthy();
+  });
+
+  it("does not claim the library is empty when it is out of reach", async () => {
+    const library = createLibrary(brokenStorage());
+    await open(library);
+    expect(screen.getByRole("alert").textContent).toMatch(/cannot be reached/);
+    expect(screen.queryByRole("heading")).toBeNull();
+
+    // A game opened meanwhile is listed, next to a word about the others.
+    cleanup();
+    await add(library);
+    await open(library);
+    expect(names()).toEqual(["Alice vs Bob"]);
+    expect(screen.getByText(/saved games cannot be reached/i)).toBeTruthy();
   });
 
   it("shows a long library in parts", async () => {

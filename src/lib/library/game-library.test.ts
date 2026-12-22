@@ -200,7 +200,11 @@ describe("working without device storage", () => {
     const result = await library.importGame(payload(E4.game.pgn));
     expect(result).toMatchObject({ home: "tab", tabReason: "unavailable" });
     expect(await library.deviceProblem()).toBe("newer-version");
-    await library.listGames();
+    // Whoever lists games must be able to tell "none" from "out of reach".
+    expect(await library.listGames()).toMatchObject({
+      entries: [{ home: "tab" }],
+      problem: "newer-version",
+    });
     await library.getGame(result.game.id);
     expect(transact).toHaveBeenCalledTimes(1);
   });
@@ -502,7 +506,11 @@ describe("removing games", () => {
     await importAndReview(library, E4);
     await importAndReview(library, D4);
     await library.clearAll();
-    expect(await library.listGames()).toEqual({ entries: [], unreadable: [] });
+    expect(await library.listGames()).toEqual({
+      entries: [],
+      unreadable: [],
+      problem: null,
+    });
     expect(await library.usage()).toMatchObject({
       games: 0,
       reviews: 0,
