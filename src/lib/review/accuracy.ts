@@ -47,7 +47,8 @@ function evaluationExpectation(evaluation: PlayerRelativeEvaluation): number {
   return evaluation.outcome === "favorable" ? 1 : 0;
 }
 
-function outcomeExpectation(outcome: MoveOutcome): number {
+/** What a player can expect from an outcome, from 0 (lost) to 1 (won). */
+export function outcomeExpectation(outcome: MoveOutcome): number {
   if (outcome.kind === "engine") {
     return evaluationExpectation(outcome.evaluation);
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parsePgnToReviewGame } from "@/lib/chess/pgn";
+import type { PracticeStatus } from "@/lib/training/practice-outcome";
 
 import { analysisCacheKey } from "./analysis-profile";
 import type { LibraryEntry } from "./game-library";
@@ -14,7 +15,7 @@ import {
 } from "./library-query";
 import { REVIEW_SUMMARY_VERSION } from "./saved-analysis";
 import { createSavedGame, type SavedGame } from "./saved-game";
-import { mergePractice, type PracticeStatus } from "./saved-practice";
+import { mergePractice } from "./saved-practice";
 
 const NOW = "2026-10-04T12:00:00.000Z";
 

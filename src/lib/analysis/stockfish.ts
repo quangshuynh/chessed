@@ -156,6 +156,21 @@ export class StockfishAnalyzer implements EngineAnalyzer {
         "Analysis depth must be an integer from 1 through 99.",
       );
     }
+    const searchMoves = request.searchMoves;
+    if (searchMoves) {
+      // The engine drops unknown moves and may then search all of them.
+      const legal = new Set(
+        chess
+          .moves({ verbose: true })
+          .map(({ from, promotion, to }) => `${from}${to}${promotion ?? ""}`),
+      );
+      if (
+        searchMoves.length === 0 ||
+        !searchMoves.every((move) => legal.has(move))
+      ) {
+        throw new RangeError("Search moves must be legal in the position.");
+      }
+    }
 
     const identity = await this.initialize();
     const worker = this.worker;
@@ -238,8 +253,15 @@ export class StockfishAnalyzer implements EngineAnalyzer {
       worker.addEventListener("error", onError);
       worker.addEventListener("message", onMessage);
       worker.postMessage(`setoption name MultiPV value ${candidateCount}`);
+      if (request.independent) {
+        worker.postMessage("setoption name Clear Hash");
+      }
       worker.postMessage(`position fen ${chess.fen()}`);
-      worker.postMessage(`go depth ${requested.value}`);
+      worker.postMessage(
+        `go depth ${requested.value}${
+          searchMoves ? ` searchmoves ${searchMoves.join(" ")}` : ""
+        }`,
+      );
     });
   }
 

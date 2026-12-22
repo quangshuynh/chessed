@@ -3,6 +3,7 @@ import type { ParsedReviewGame } from "@/lib/chess/types";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
+import type { PracticeOutcome } from "@/lib/training/practice-outcome";
 
 import { analysisCacheKey, isCurrentAnalysisKey } from "./analysis-profile";
 import { createMemoryStorage } from "./memory-storage";
@@ -32,7 +33,6 @@ import {
   mergePractice,
   parseSavedPractice,
   practiceKey,
-  type PracticeOutcome,
   type SavedPractice,
 } from "./saved-practice";
 import {

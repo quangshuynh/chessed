@@ -1,23 +1,11 @@
 import type { PlayerColor } from "@/lib/review/move-quality";
 import { TRAINING_METHODOLOGY_VERSION } from "@/lib/training/policy";
+import {
+  PRACTICE_STATUSES,
+  type PracticeOutcome,
+} from "@/lib/training/practice-outcome";
 
 export const PRACTICE_RECORD_VERSION = 1;
-
-/** How the user last finished one practice position. */
-export const PRACTICE_STATUSES = [
-  /** Found a good move on the first try, without help. */
-  "solved",
-  /** Found one after a wrong try or a hint. */
-  "assisted",
-  "revealed",
-  "skipped",
-] as const;
-export type PracticeStatus = (typeof PRACTICE_STATUSES)[number];
-
-export interface PracticeOutcome {
-  status: PracticeStatus;
-  attempts: number;
-}
 
 export interface SavedPractice {
   recordVersion: typeof PRACTICE_RECORD_VERSION;

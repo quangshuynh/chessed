@@ -101,4 +101,55 @@ describe("StockfishAnalyzer", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(worker.commands).toHaveLength(0);
   });
+
+  it("compares only the requested moves, independent of earlier searches", async () => {
+    const worker = new FakeWorker();
+    const analyzer = new StockfishAnalyzer({ createWorker: () => worker });
+    await analyzer.analyzePosition({
+      fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      limit: { kind: "depth", value: 7 },
+      candidateCount: 2,
+      searchMoves: ["e2e4", "g1f3"],
+      independent: true,
+    });
+    expect(worker.commands.slice(-4)).toEqual([
+      "setoption name MultiPV value 2",
+      "setoption name Clear Hash",
+      "position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "go depth 7 searchmoves e2e4 g1f3",
+    ]);
+  });
+
+  it("leaves ordinary searches exactly as they were", async () => {
+    const worker = new FakeWorker();
+    const analyzer = new StockfishAnalyzer({ createWorker: () => worker });
+    await analyzer.analyzePosition({
+      fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+      limit: { kind: "depth", value: 7 },
+    });
+    expect(worker.commands.slice(-3)).toEqual([
+      "setoption name MultiPV value 1",
+      "position fen 4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+      "go depth 7",
+    ]);
+  });
+
+  it.each([
+    ["an illegal move", ["e2e4", "e2e5"]],
+    ["another side's move", ["e7e5"]],
+    ["text that is not a move", ["e2e4\nquit"]],
+    ["a promotion without its piece", ["a7a8"]],
+    ["no moves at all", []],
+  ])("refuses to restrict a search to %s", async (_, searchMoves) => {
+    // The engine would silently ignore these and search something else.
+    const worker = new FakeWorker();
+    const analyzer = new StockfishAnalyzer({ createWorker: () => worker });
+    await expect(
+      analyzer.analyzePosition({
+        fen: "4k3/P7/8/8/8/8/4P3/4K3 w - - 0 1",
+        searchMoves,
+      }),
+    ).rejects.toBeInstanceOf(RangeError);
+    expect(worker.commands).toHaveLength(0);
+  });
 });

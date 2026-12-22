@@ -19,6 +19,17 @@ export const TRAINING_POLICY = {
    * solves it, even though other moves may still be completely winning.
    */
   shortMateMoves: 3,
+  /**
+   * The review's own ranking settles an answer only when it is clear-cut: at
+   * most this far behind the best move, or at least that far. Anything between
+   * is checked again, deeper and against the other moves in question.
+   */
+  settledAcceptanceCost:
+    ORDINARY_CLASSIFICATION_THRESHOLDS.equivalentBestMaximumOutcomeDrop,
+  settledRejectionCost:
+    ORDINARY_CLASSIFICATION_THRESHOLDS.mistakeMinimumOutcomeDrop,
+  /** Depth of that check; the review confirms its own close calls at it too. */
+  checkDepth: 16,
   /** Positions offered at a time, costliest first. */
   sessionSize: 10,
 } as const;
