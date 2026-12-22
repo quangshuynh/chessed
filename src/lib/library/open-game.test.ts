@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
 
 import { GameLibrary } from "./game-library";
-import { openGame } from "./open-game";
+import { importForReview, openGame } from "./open-game";
 import { createMemoryStorage } from "./memory-storage";
 import { StorageUnavailableError, type LibraryStorage } from "./storage";
 
@@ -118,5 +118,59 @@ describe("opening a game by its id", () => {
         readSession: noSession,
       }),
     ).toEqual({ status: "unavailable" });
+  });
+});
+
+describe("importing a game to review it", () => {
+  /** What one tab's session storage would hold. */
+  const createSession = () => {
+    const sessions = new Map<string, ReviewSessionPayload>();
+    return {
+      sessions,
+      saveSession: (id: string, payload: ReviewSessionPayload) =>
+        void sessions.set(id, payload),
+      readSession: (id: string) => sessions.get(id),
+    };
+  };
+
+  it("leaves a game on the device to the library alone", async () => {
+    const library = createLibrary();
+    const { saveSession, sessions } = createSession();
+    const id = await importForReview(PAYLOAD, { library, saveSession });
+    expect(await library.getGame(id)).toMatchObject({ status: "found" });
+    expect(sessions.size).toBe(0);
+  });
+
+  it("lets a game that only this tab keeps survive a reload", async () => {
+    const { readSession, saveSession } = createSession();
+    const id = await importForReview(PAYLOAD, {
+      library: createLibrary(null),
+      saveSession,
+    });
+    // Reloading the page loses everything the library held in memory.
+    const reloaded = createLibrary(null);
+    expect(
+      await openGame(id, { library: reloaded, readSession }),
+    ).toMatchObject({ status: "found", home: "tab", game: { id } });
+  });
+
+  it("opens the game even if this tab's session storage is full", async () => {
+    const library = createLibrary(null);
+    const id = await importForReview(PAYLOAD, {
+      library,
+      saveSession: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    });
+    expect(await library.getGame(id)).toMatchObject({ status: "found" });
+  });
+
+  it("does not hide what is wrong with a PGN", async () => {
+    await expect(
+      importForReview(
+        { ...PAYLOAD, pgn: "1. e4 e5 2. Ke3" },
+        { library: createLibrary(), saveSession: () => undefined },
+      ),
+    ).rejects.toThrow(/Ke3/);
   });
 });

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { libraryEntry } from "@/test-support/library-fixtures";
 
+import type { LibraryEntry } from "./game-library";
 import {
   DEFAULT_LIBRARY_QUERY,
   filterLibrary,
   countFilters,
+  lastImportedPlayer,
   parseLibraryQuery,
   practiceProgress,
   reviewStatus,
@@ -195,6 +197,39 @@ describe("ordering saved games", () => {
     const before = [...LIBRARY];
     filterLibrary(LIBRARY, { ...DEFAULT_LIBRARY_QUERY, sort: "player" });
     expect(LIBRARY).toEqual(before);
+  });
+});
+
+describe("whose games were looked up last", () => {
+  const imported = (
+    white: string,
+    black: string,
+    game: Partial<LibraryEntry["game"]>,
+  ) =>
+    libraryEntry({
+      white,
+      black,
+      game: { source: "chesscom", playerColor: "white", ...game },
+    });
+
+  it("is the player of the Chess.com game opened last", () => {
+    const entries = [
+      imported("alice", "bob", { lastOpenedAt: "2026-10-04T12:00:00.000Z" }),
+      imported("carol", "dave", {
+        lastOpenedAt: "2026-10-06T12:00:00.000Z",
+        playerColor: "black",
+      }),
+      imported("erin", "frank", {
+        lastOpenedAt: "2026-10-08T12:00:00.000Z",
+        source: "manual-pgn",
+      }),
+      imported("grace", "heidi", {
+        lastOpenedAt: "2026-10-09T12:00:00.000Z",
+        playerColor: null,
+      }),
+    ];
+    expect(lastImportedPlayer(entries)).toBe("dave");
+    expect(lastImportedPlayer(entries.slice(2))).toBeNull();
   });
 });
 

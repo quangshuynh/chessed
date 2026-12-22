@@ -304,3 +304,20 @@ export function filterLibrary(
     })
     .sort(comparator(query, scope));
 }
+
+/** Whoever's Chess.com games were opened last, usually the reader. */
+export function lastImportedPlayer(
+  entries: readonly LibraryEntry[],
+): string | null {
+  let last: SavedGame | null = null;
+  for (const { game } of entries) {
+    if (
+      game.source === "chesscom" &&
+      game.playerColor &&
+      (!last || game.lastOpenedAt > last.lastOpenedAt)
+    ) {
+      last = game;
+    }
+  }
+  return last?.playerColor ? last[last.playerColor].name : null;
+}

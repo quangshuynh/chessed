@@ -26,6 +26,29 @@ export type OpenedGame =
   /** Saved games cannot be reached, so this one may well still exist. */
   | { status: "unavailable" };
 
+/**
+ * Adds a game to the library and returns the id of its review page. A game
+ * that stays in this tab is also noted in the tab's session, because the
+ * library's memory does not outlive a reload and the session does.
+ */
+export async function importForReview(
+  payload: ReviewSessionPayload,
+  options: {
+    library: GameLibrary;
+    saveSession: (id: string, payload: ReviewSessionPayload) => void;
+  },
+): Promise<string> {
+  const { game, home } = await options.library.importGame(payload);
+  if (home === "tab") {
+    try {
+      options.saveSession(game.id, payload);
+    } catch {
+      // The game still opens; it just will not survive a reload.
+    }
+  }
+  return game.id;
+}
+
 type FoundGame = Extract<OpenedGame, { status: "found" }>;
 
 /**

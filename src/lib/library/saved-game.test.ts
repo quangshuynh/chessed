@@ -7,6 +7,7 @@ import {
   createSavedGame,
   mergeDuplicateImport,
   parseSavedGame,
+  previewImport,
   type SavedGame,
 } from "./saved-game";
 
@@ -140,6 +141,34 @@ describe("saved game creation", () => {
     const payload = structuredClone(CHESSCOM_PAYLOAD);
     payload.summary!.url = "javascript:alert(1)";
     expect(create(payload).url).toBeNull();
+  });
+});
+
+describe("previewing an import", () => {
+  const manual = (pgn: string): ReviewSessionPayload => ({
+    source: "manual-pgn",
+    pgn,
+    createdAt: NOW,
+  });
+
+  it.each([
+    ["a pasted PGN", manual(MANUAL_PGN)],
+    ["a Chess.com game", CHESSCOM_PAYLOAD],
+    [
+      "a Lichess export",
+      manual(
+        '[White "Alice"]\n[Black "Bob"]\n[Site "https://lichess.org/abcdefgh"]\n[UTCDate "2026.09.??"]\n[Result "1/2-1/2"]\n\n1. e4 1/2-1/2',
+      ),
+    ],
+    ["moves without tags", manual("1. e4 e5")],
+  ])("states what the saved record of %s will", (_, payload) => {
+    expect(create(payload)).toMatchObject(previewImport(payload));
+  });
+
+  it("needs no legal moves, so a long list is quick to show", () => {
+    expect(
+      previewImport(manual('[White "Alice"]\n[Result "0-1"]\n\n1. Ke4 0-1')),
+    ).toMatchObject({ white: { name: "Alice" }, result: "0-1" });
   });
 });
 

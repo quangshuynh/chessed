@@ -1,4 +1,4 @@
-import { parsePgnToReviewGame } from "@/lib/chess/pgn";
+import { parsePgnToReviewGame, readPgnTags } from "@/lib/chess/pgn";
 import {
   TIME_CLASSES,
   timeClassOf,
@@ -12,7 +12,7 @@ import type {
   ReviewSource,
 } from "@/lib/review/session-store";
 
-import { identifyGame, safeExternalUrl } from "./identity";
+import { identifyGame, publishedGameId, safeExternalUrl } from "./identity";
 
 export const GAME_RECORD_VERSION = 1;
 
@@ -99,14 +99,15 @@ function partialDate(value: string | undefined): string | null {
   return `${year}-${month}-${day}`;
 }
 
+function statedResult(tag: string | undefined): GameResult {
+  return GAME_RESULTS.find((result) => result === tag?.trim()) ?? "*";
+}
+
 function gameResult(game: ParsedReviewGame): GameResult {
-  const tag = GAME_RESULTS.find(
-    (result) => result === game.headers.Result?.trim(),
-  );
-  if (tag && tag !== "*") return tag;
+  const stated = statedResult(game.headers.Result);
   const last = game.moves.at(-1);
-  if (last?.isCheckmate) return last.color === "w" ? "1-0" : "0-1";
-  return "*";
+  if (stated !== "*" || !last?.isCheckmate) return stated;
+  return last.color === "w" ? "1-0" : "0-1";
 }
 
 /** The searched Chess.com player is the only side a source can vouch for. */
@@ -121,6 +122,51 @@ function importedPlayerColor(
   return null;
 }
 
+/** What an import says about its game before any move has been checked. */
+export type ImportPreview = Pick<
+  SavedGame,
+  | "source"
+  | "url"
+  | "externalId"
+  | "white"
+  | "black"
+  | "result"
+  | "playerColor"
+  | "timeControl"
+  | "timeClass"
+  | "playedOn"
+>;
+
+export function previewImport(
+  payload: ReviewSessionPayload,
+  tags = readPgnTags(payload.pgn),
+): ImportPreview {
+  const { summary } = payload;
+  const timeControl =
+    knownTag(summary?.timeControl) ?? knownTag(tags.TimeControl);
+  return {
+    source: payload.source,
+    url: safeExternalUrl(summary?.url ?? tags.Link),
+    externalId: publishedGameId(tags, summary?.url),
+    white: {
+      name: knownTag(summary?.white) ?? knownTag(tags.White) ?? "White",
+      rating: summary?.whiteRating ?? ratingTag(tags.WhiteElo),
+    },
+    black: {
+      name: knownTag(summary?.black) ?? knownTag(tags.Black) ?? "Black",
+      rating: summary?.blackRating ?? ratingTag(tags.BlackElo),
+    },
+    result: statedResult(tags.Result),
+    playerColor: importedPlayerColor(payload),
+    timeControl,
+    timeClass: timeClassOf({ timeControl, timeClass: summary?.timeClass }),
+    playedOn:
+      partialDate(tags.Date) ??
+      partialDate(tags.UTCDate) ??
+      partialDate(summary?.date?.slice(0, 10)),
+  };
+}
+
 export function createSavedGame(input: {
   payload: ReviewSessionPayload;
   game: ParsedReviewGame;
@@ -128,32 +174,12 @@ export function createSavedGame(input: {
 }): SavedGame {
   const { game, now, payload } = input;
   const { headers } = game;
-  const { summary } = payload;
-  const timeControl =
-    knownTag(summary?.timeControl) ?? knownTag(headers.TimeControl);
-  const url = summary?.url ?? headers.Link;
   return {
     recordVersion: GAME_RECORD_VERSION,
-    ...identifyGame({ game, externalUrl: summary?.url }),
-    source: payload.source,
-    url: safeExternalUrl(url),
+    ...previewImport(payload, headers),
+    ...identifyGame({ game, externalUrl: payload.summary?.url }),
     pgn: game.pgn,
-    white: {
-      name: knownTag(summary?.white) ?? knownTag(headers.White) ?? "White",
-      rating: summary?.whiteRating ?? ratingTag(headers.WhiteElo),
-    },
-    black: {
-      name: knownTag(summary?.black) ?? knownTag(headers.Black) ?? "Black",
-      rating: summary?.blackRating ?? ratingTag(headers.BlackElo),
-    },
     result: gameResult(game),
-    playerColor: importedPlayerColor(payload),
-    timeControl,
-    timeClass: timeClassOf({ timeControl, timeClass: summary?.timeClass }),
-    playedOn:
-      partialDate(headers.Date) ??
-      partialDate(headers.UTCDate) ??
-      partialDate(summary?.date?.slice(0, 10)),
     plyCount: game.moves.length,
     startingFen: game.startingFen,
     customStart: headers.SetUp === "1" && Boolean(headers.FEN),

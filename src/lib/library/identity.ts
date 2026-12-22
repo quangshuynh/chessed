@@ -95,6 +95,18 @@ export function externalGameId(value: string | undefined): string | null {
   return null;
 }
 
+/** The published game a PGN belongs to, by its import link or its own tags. */
+export function publishedGameId(
+  tags: Record<string, string>,
+  externalUrl: string | undefined,
+): string | null {
+  return (
+    externalGameId(externalUrl) ??
+    externalGameId(tags.Link) ??
+    externalGameId(tags.Site)
+  );
+}
+
 function normalizedTag(value: string | undefined): string {
   const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   return /^[?.\-*]*$/.test(text) ? "" : text;
@@ -112,10 +124,7 @@ export function identifyGame(input: {
     new Chess(startingFen).fen(),
     moves.map((move) => move.uci).join(" "),
   ]);
-  const externalId =
-    externalGameId(input.externalUrl) ??
-    externalGameId(headers.Link) ??
-    externalGameId(headers.Site);
+  const externalId = publishedGameId(headers, input.externalUrl);
   return {
     id: digest([
       GAME_IDENTITY_VERSION,

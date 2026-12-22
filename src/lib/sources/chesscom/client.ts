@@ -53,7 +53,7 @@ function ensureValidUsername(username: string): string {
 
   if (!USERNAME_PATTERN.test(normalized)) {
     throw new ChessComServiceError(
-      "Please provide a valid Chess.com username.",
+      "Chess.com usernames have 2 to 25 letters, digits, hyphens or underscores.",
       400,
     );
   }
@@ -72,11 +72,14 @@ async function fetchJson<T>(url: string): Promise<T> {
 
   if (!response.ok) {
     if (response.status === 404) {
-      throw new ChessComServiceError("Chess.com username not found.", 404);
+      throw new ChessComServiceError(
+        "Chess.com has no player with that name.",
+        404,
+      );
     }
 
     throw new ChessComServiceError(
-      "Chess.com API request failed.",
+      "Chess.com is not answering right now. Try again in a minute.",
       response.status,
     );
   }
@@ -152,14 +155,19 @@ export async function fetchRecentChessComGames(
 
   const archiveUrls = archives.slice(-3).reverse();
 
-  const monthResponses = await Promise.all(
+  const monthResponses = await Promise.allSettled(
     archiveUrls.map((archiveUrl) =>
-      fetchJson<ArchiveGamesResponse>(archiveUrl).catch(() => ({ games: [] })),
+      fetchJson<ArchiveGamesResponse>(archiveUrl),
     ),
   );
+  const months = monthResponses.filter((month) => month.status === "fulfilled");
+  // One missing month still leaves games to show; no month at all is an outage.
+  if (months.length === 0 && monthResponses[0].status === "rejected") {
+    throw monthResponses[0].reason;
+  }
 
-  const games = monthResponses
-    .flatMap((month) => month.games ?? [])
+  const games = months
+    .flatMap((month) => month.value.games ?? [])
     .sort((left, right) => (right.end_time ?? 0) - (left.end_time ?? 0))
     .slice(0, limit)
     .map((game, index) => mapGame(username, game, index));
