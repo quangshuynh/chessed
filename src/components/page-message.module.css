@@ -1,0 +1,31 @@
+.message {
+  min-height: 60vh;
+  padding: 1.25rem var(--page-gutter);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  text-align: center;
+}
+.message p {
+  max-width: 34rem;
+  margin: 0;
+  font-size: 1.1rem;
+  text-wrap: balance;
+}
+.message div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+/* Most waits are too short to read; show the text only when it helps. */
+.message[data-tone="waiting"] p {
+  color: var(--text-muted);
+  animation: appear 0.2s 0.35s both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

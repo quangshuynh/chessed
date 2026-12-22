@@ -9,9 +9,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parsePgnToReviewGame } from "@/lib/chess/pgn";
+import { GameLibrary } from "@/lib/library/game-library";
+import { createMemoryStorage } from "@/lib/library/memory-storage";
 import {
   buildWholeGameReview,
   type WholeGameReview,
@@ -55,9 +57,17 @@ vi.mock("react-chessboard", () => ({
   ),
 }));
 
+/** Each test gets its own, so no review survives into the next one. */
+let library: GameLibrary;
+beforeEach(() => {
+  library = new GameLibrary({ device: null });
+});
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  // Makes the preferences module read the now empty storage again.
+  window.dispatchEvent(new StorageEvent("storage"));
 });
 
 const pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5";
@@ -187,6 +197,7 @@ function renderPage(
   return render(
     <ReviewPage
       sessionId="session"
+      library={library}
       sessionReader={() => options.session ?? session}
       analyzerFactory={options.analyzerFactory ?? analyzer}
       reviewRunner={options.reviewRunner}
@@ -364,6 +375,7 @@ describe("review-page analysis workflow", () => {
     const view = render(
       <ReviewPage
         sessionId="black"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         soundPlayer={vi.fn()}
@@ -376,6 +388,7 @@ describe("review-page analysis workflow", () => {
     view.rerender(
       <ReviewPage
         sessionId="white"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         soundPlayer={vi.fn()}
@@ -495,9 +508,29 @@ describe("review-page analysis workflow", () => {
   });
 
   it("explains a missing browser session", async () => {
-    render(<ReviewPage sessionId="missing" sessionReader={() => undefined} />);
+    render(
+      <ReviewPage
+        sessionId="missing"
+        library={new GameLibrary({ device: createMemoryStorage() })}
+        sessionReader={() => undefined}
+      />,
+    );
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText(/Review session not found/)).toBeTruthy();
+  });
+
+  it("does not call a game missing when saved games cannot be reached", async () => {
+    render(
+      <ReviewPage
+        sessionId="unknown"
+        library={new GameLibrary({ device: null })}
+        sessionReader={() => undefined}
+      />,
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /cannot be reached/,
+    );
+    expect(screen.queryByText(/not found/)).toBeNull();
   });
 
   it("does not start analysis automatically and keeps initial navigation usable", async () => {
@@ -679,6 +712,7 @@ describe("review-page analysis workflow", () => {
     const view = render(
       <ReviewPage
         sessionId="first"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -691,6 +725,7 @@ describe("review-page analysis workflow", () => {
     view.rerender(
       <ReviewPage
         sessionId="second"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -983,6 +1018,7 @@ describe("review-page evaluation graph", () => {
     const view = render(
       <ReviewPage
         sessionId="first"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -995,6 +1031,7 @@ describe("review-page evaluation graph", () => {
     view.rerender(
       <ReviewPage
         sessionId="second"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -1091,6 +1128,7 @@ describe("review-page evaluation graph", () => {
     const view = render(
       <ReviewPage
         sessionId="first"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -1105,6 +1143,7 @@ describe("review-page evaluation graph", () => {
     view.rerender(
       <ReviewPage
         sessionId="second"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}

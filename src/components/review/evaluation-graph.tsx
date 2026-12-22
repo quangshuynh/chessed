@@ -9,33 +9,36 @@ import {
   type EvaluationGraph,
   type EvaluationGraphPoint,
 } from "@/lib/review/evaluation-graph";
+import type { KeyMoment } from "@/lib/review/game-summary";
 
 import { formatGraphPointValue } from "./review-format";
 import styles from "./evaluation-graph.module.css";
 
 /**
- * Internal SVG units. The plot scales to its container, so these only fix the
- * aspect ratio; strokes opt out of scaling so they stay crisp at any width.
+ * Internal SVG units, stretched to whatever box the layout gives the plot.
+ * Strokes opt out of scaling, and round marks are HTML so they stay round.
  */
 const VIEW_WIDTH = 600;
-const VIEW_HEIGHT = 190;
+const VIEW_HEIGHT = 200;
 
 export interface EvaluationGraphViewProps {
   graph: EvaluationGraph;
+  /** Moves to mark and to offer as shortcuts. */
+  moments: readonly KeyMoment[];
   /** Canonical selected position index shared with the board and move list. */
   selectedIndex: number;
   onSelectPosition: (positionIndex: number) => void;
 }
 
-function xFor(positionIndex: number, lastIndex: number): number {
-  if (lastIndex <= 0) return VIEW_WIDTH / 2;
-  return (positionIndex / lastIndex) * VIEW_WIDTH;
+/** Fractions of the plot from its left and top edges. */
+function across(positionIndex: number, lastIndex: number): number {
+  return lastIndex <= 0 ? 0.5 : positionIndex / lastIndex;
 }
-
-function yFor(displayValue: number, boundPawns: number): number {
+function down(displayValue: number, boundPawns: number): number {
   const ratio = Math.max(-1, Math.min(1, displayValue / boundPawns));
-  return (VIEW_HEIGHT / 2) * (1 - ratio);
+  return (1 - ratio) / 2;
 }
+const percent = (fraction: number) => `${fraction * 100}%`;
 
 function describePoint(point: EvaluationGraphPoint): string {
   return `${point.label}, ${formatGraphPointValue(point)}`;
@@ -49,6 +52,7 @@ function pointState(point: EvaluationGraphPoint | undefined): string {
 
 function EvaluationGraphViewComponent({
   graph,
+  moments,
   selectedIndex,
   onSelectPosition,
 }: EvaluationGraphViewProps) {
@@ -56,32 +60,28 @@ function EvaluationGraphViewComponent({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const lastIndex = graph.points.length - 1;
-  const zeroY = VIEW_HEIGHT / 2;
 
   const segments = useMemo(() => {
-    return toEvaluationGraphSegments(graph).map((segment) => {
-      const coordinates = segment.points.map((point) => ({
-        x: xFor(point.positionIndex, graph.points.length - 1),
-        y: yFor(point.displayValue, graph.boundPawns),
+    const last = graph.points.length - 1;
+    return toEvaluationGraphSegments(graph).map(({ points }) => {
+      const coordinates = points.map((point) => ({
+        x: across(point.positionIndex, last) * VIEW_WIDTH,
+        y: down(point.displayValue, graph.boundPawns) * VIEW_HEIGHT,
       }));
       const line = coordinates
-        .map(
-          (point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`,
-        )
+        .map(({ x, y }, index) => `${index === 0 ? "M" : "L"}${x} ${y}`)
         .join(" ");
-      const first = coordinates[0];
-      const last = coordinates[coordinates.length - 1];
       return {
-        key: segment.points[0].positionIndex,
+        key: points[0].positionIndex,
         line,
         // White's share of the plot is everything below the evaluation line,
         // so an even position reads as an even split. A lone plottable point
         // has no run to fill, only a marker.
         whiteArea:
           coordinates.length > 1
-            ? `M${first.x} ${VIEW_HEIGHT} ${line.slice(1)} L${last.x} ${VIEW_HEIGHT} Z`
+            ? `M${coordinates[0].x} ${VIEW_HEIGHT} ${line.slice(1)} L${coordinates[coordinates.length - 1].x} ${VIEW_HEIGHT} Z`
             : null,
-        single: coordinates.length === 1 ? first : null,
+        single: points.length === 1 ? points[0] : null,
       };
     });
   }, [graph]);
@@ -91,13 +91,12 @@ function EvaluationGraphViewComponent({
   const gaps = useMemo(() => {
     const last = graph.points.length - 1;
     return toEvaluationGraphGaps(graph).map((gap) => {
-      const left = gap.startIndex === 0 ? 0 : xFor(gap.startIndex - 1, last);
-      const right =
-        gap.endIndex === last ? VIEW_WIDTH : xFor(gap.endIndex + 1, last);
+      const left = gap.startIndex === 0 ? 0 : across(gap.startIndex - 1, last);
+      const right = gap.endIndex === last ? 1 : across(gap.endIndex + 1, last);
       return {
         key: gap.startIndex,
-        x: left,
-        width: Math.max(right - left, 1),
+        x: left * VIEW_WIDTH,
+        width: Math.max((right - left) * VIEW_WIDTH, 1),
       };
     });
   }, [graph]);
@@ -106,11 +105,7 @@ function EvaluationGraphViewComponent({
   const hoveredPoint =
     hoveredIndex === null ? null : (graph.points[hoveredIndex] ?? null);
   const readoutPoint = hoveredPoint ?? selectedPoint;
-  const selectedX = xFor(selectedPoint?.positionIndex ?? 0, lastIndex);
-  const selectedY =
-    typeof selectedPoint?.displayValue === "number"
-      ? yFor(selectedPoint.displayValue, graph.boundPawns)
-      : null;
+  const selectedX = across(selectedPoint?.positionIndex ?? 0, lastIndex);
 
   function positionIndexAt(clientX: number): number | null {
     const bounds = surfaceRef.current?.getBoundingClientRect();
@@ -124,9 +119,6 @@ function EvaluationGraphViewComponent({
   return (
     <div className={styles.graph} data-evaluation-graph>
       <div className={styles.readout}>
-        <span className={styles.readoutLabel}>
-          {hoveredPoint ? "Hovered" : "Selected"}
-        </span>
         <span className={styles.readoutMove} data-graph-readout-move>
           {readoutPoint?.label ?? "—"}
         </span>
@@ -169,91 +161,102 @@ function EvaluationGraphViewComponent({
         onPointerCancel={() => setHoveredIndex(null)}
       >
         <svg
-          className={styles.plot}
           viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+          preserveAspectRatio="none"
           aria-hidden="true"
           focusable="false"
         >
-          <rect
-            x={0}
-            y={0}
-            width={VIEW_WIDTH}
-            height={VIEW_HEIGHT}
-            className={styles.blackTerritory}
-          />
-          {segments.map((segment) =>
-            segment.whiteArea ? (
-              <path
-                key={`area-${segment.key}`}
-                d={segment.whiteArea}
-                className={styles.whiteTerritory}
-              />
-            ) : null,
+          {segments.map(
+            ({ key, whiteArea }) =>
+              whiteArea && (
+                <path key={key} d={whiteArea} className={styles.white} />
+              ),
           )}
-          {gaps.map((gap) => (
+          {gaps.map(({ key, width, x }) => (
             <rect
-              key={`gap-${gap.key}`}
-              x={gap.x}
+              key={key}
+              x={x}
               y={0}
-              width={gap.width}
+              width={width}
               height={VIEW_HEIGHT}
               className={styles.gap}
             />
           ))}
           <line
             x1={0}
-            y1={zeroY}
+            y1={VIEW_HEIGHT / 2}
             x2={VIEW_WIDTH}
-            y2={zeroY}
+            y2={VIEW_HEIGHT / 2}
             className={styles.zeroLine}
           />
-          {segments.map((segment) => (
-            <path
-              key={`line-${segment.key}`}
-              d={segment.line}
-              className={styles.line}
-            />
+          {segments.map(({ key, line }) => (
+            <path key={key} d={line} className={styles.line} />
           ))}
-          {segments.map((segment) =>
-            segment.single ? (
-              <circle
-                key={`single-${segment.key}`}
-                cx={segment.single.x}
-                cy={segment.single.y}
-                r={4}
-                className={styles.singlePoint}
-              />
-            ) : null,
-          )}
-          {hoveredPoint && hoveredPoint !== selectedPoint && (
-            <line
-              x1={xFor(hoveredPoint.positionIndex, lastIndex)}
-              y1={0}
-              x2={xFor(hoveredPoint.positionIndex, lastIndex)}
-              y2={VIEW_HEIGHT}
-              className={styles.hoverLine}
-            />
-          )}
-          <line
-            x1={selectedX}
-            y1={0}
-            x2={selectedX}
-            y2={VIEW_HEIGHT}
-            className={styles.selectedLine}
-          />
-          {selectedY !== null && (
-            <circle
-              cx={selectedX}
-              cy={selectedY}
-              r={5}
-              className={styles.selectedPoint}
-            />
-          )}
         </svg>
+        {segments.map(
+          ({ single }) =>
+            single && (
+              <span
+                key={single.positionIndex}
+                className={styles.singlePoint}
+                style={{
+                  left: percent(across(single.positionIndex, lastIndex)),
+                  top: percent(down(single.displayValue, graph.boundPawns)),
+                }}
+              />
+            ),
+        )}
+        {hoveredPoint && hoveredPoint !== selectedPoint && (
+          <span
+            className={styles.hoverLine}
+            style={{
+              left: percent(across(hoveredPoint.positionIndex, lastIndex)),
+            }}
+          />
+        )}
+        <span
+          className={styles.selectedLine}
+          style={{ left: percent(selectedX) }}
+        />
+        {typeof selectedPoint?.displayValue === "number" && (
+          <span
+            className={styles.selectedPoint}
+            style={{
+              left: percent(selectedX),
+              top: percent(down(selectedPoint.displayValue, graph.boundPawns)),
+            }}
+          />
+        )}
       </div>
+      {moments.length > 0 && (
+        <>
+          <div className={styles.marks} aria-hidden="true">
+            {moments.map(({ decisive, move }) => (
+              <span
+                key={move.ply}
+                data-decisive={decisive || undefined}
+                style={{ left: percent(across(move.ply, lastIndex)) }}
+              />
+            ))}
+          </div>
+          <div className={styles.moments} role="group" aria-label="Key moments">
+            <span aria-hidden="true">Key moments</span>
+            {moments.map(({ label, move }) => (
+              <button
+                key={move.ply}
+                type="button"
+                aria-current={move.ply === selectedIndex || undefined}
+                onClick={() => onSelectPosition(move.ply)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <p className={styles.caption}>
-        White advantage above the dashed equality line, Black advantage below.
-        Evaluations are White-relative and are not win probability.
+        White is better above the dashed line, Black below it. Values are in
+        pawns, not win probability.
         {graph.unavailablePointCount > 0
           ? ` ${graph.unavailablePointCount} position${graph.unavailablePointCount === 1 ? "" : "s"} without engine evidence ${graph.unavailablePointCount === 1 ? "is" : "are"} left unplotted.`
           : ""}

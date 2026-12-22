@@ -1,0 +1,118 @@
+.summary {
+  margin-top: 2.25rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 1rem;
+}
+.summary:focus {
+  outline: none;
+}
+.summary h2 {
+  margin: 0 0 1.25rem;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.summary h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+.summary p {
+  margin: 0 0 0.6rem;
+  max-width: 65ch;
+}
+.columns {
+  display: grid;
+  gap: 2rem;
+}
+.moments ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.moments li {
+  border-top: 1px solid var(--border);
+}
+.moments li:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.moments button {
+  width: 100%;
+  padding: 0.7rem 0.5rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 1rem;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.moments button:hover {
+  background: var(--surface);
+}
+.moments button strong {
+  color: var(--text);
+  font-size: 1.05rem;
+}
+.moments button > :last-child {
+  grid-column: 1 / -1;
+  max-width: 65ch;
+}
+/* The same mark that sits under the evaluation graph. */
+.mark {
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.5rem;
+  display: inline-block;
+  border: 1.5px solid var(--maple);
+  border-radius: 50%;
+}
+.mark[data-decisive] {
+  background: var(--maple);
+}
+.swing {
+  color: var(--maple);
+  font-variant-numeric: tabular-nums;
+}
+.player + .player {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+.player h4 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.player h4 span {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.themes {
+  margin: 0 0 0.6rem;
+  padding-left: 1.1rem;
+}
+.themes button + button {
+  margin-left: 0.6rem;
+}
+.about p {
+  color: var(--text-muted);
+}
+@media (min-width: 48rem) {
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moments {
+    grid-row: span 2;
+  }
+}
+@media (min-width: 70rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.8fr);
+    gap: 3rem;
+  }
+  .moments {
+    grid-row: auto;
+  }
+}

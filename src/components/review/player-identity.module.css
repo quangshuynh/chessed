@@ -1,0 +1,72 @@
+.player {
+  min-width: 0;
+  min-height: var(--player-size, 2.25rem);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+/* The initial wears the color the player had, like the piece they moved. */
+.avatar {
+  width: calc(var(--player-size, 2.25rem) - 0.1rem);
+  aspect-ratio: 1;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--walnut);
+  border-radius: 0.3rem;
+  font-size: 0.95rem;
+  font-weight: 750;
+}
+.avatar[data-color="white"] {
+  color: var(--ebony);
+  background: var(--maple);
+}
+.avatar[data-color="black"] {
+  color: var(--maple);
+  background: var(--ebony);
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.name {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+.name strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player small {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.accuracy {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.player .coverage {
+  margin-right: 0.35rem;
+  font-size: 0.78rem;
+}
+@media (max-width: 30rem) {
+  .player .coverage {
+    display: none;
+  }
+}
+/* Beside a phone's sideways board there is only room for the number. */
+@media (min-width: 40rem) and (max-height: 31.99rem) {
+  .player .accuracy small {
+    display: none;
+  }
+}

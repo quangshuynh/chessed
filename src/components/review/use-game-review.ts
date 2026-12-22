@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { GameAnalysisProgress } from "@/lib/analysis/game";
+import type { reviewGame } from "@/lib/analysis/review-game";
+import type { ParsedReviewGame } from "@/lib/chess/types";
+import type {
+  GameLibrary,
+  SavedReviewLookup,
+  SaveReviewResult,
+} from "@/lib/library/game-library";
+import { openGame, type OpenedGame } from "@/lib/library/open-game";
+import type { SavedPractice } from "@/lib/library/saved-practice";
+import type { WholeGameReview } from "@/lib/review/game-review";
+import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { PlayerColor } from "@/lib/review/move-quality";
+import type { ReviewSessionPayload } from "@/lib/review/session-store";
+
+export type FoundGame = Extract<OpenedGame, { status: "found" }>;
+
+/** A saved review that exists or existed, but cannot be shown. */
+export type UnusableReview = Exclude<
+  SavedReviewLookup,
+  { status: "ready" | "none" }
+>;
+
+export type SavingResult =
+  SaveReviewResult | { status: "not-saved"; reason: "failed" };
+
+export type ReviewOrigin =
+  | { kind: "saved"; completedAt: string }
+  /** `saving` is null until the library has answered. */
+  | { kind: "fresh"; saving: SavingResult | null };
+
+/** How an analysis ended when it did not finish. */
+export type Interruption =
+  { status: "cancelled" } | { status: "failed"; message: string };
+
+export type GameReviewState =
+  | { status: "checking" }
+  | { status: "idle"; unusable: UnusableReview | null }
+  | { status: "running"; progress: GameAnalysisProgress }
+  | Interruption
+  | {
+      status: "complete";
+      review: WholeGameReview;
+      origin: ReviewOrigin;
+      /** Set when a newer analysis was started but did not replace this one. */
+      interruption: Interruption | null;
+    };
+
+type CompleteReview = Extract<GameReviewState, { status: "complete" }>;
+
+export type PracticeRecords = Record<PlayerColor, SavedPractice | null>;
+
+interface Snapshot {
+  id: string;
+  opened: OpenedGame;
+  review: GameReviewState;
+  practice: PracticeRecords;
+}
+
+interface Run {
+  controller: AbortController;
+  analyzer: EngineAnalyzer;
+  /** The saved review to fall back to if this run does not finish. */
+  kept: CompleteReview | null;
+}
+
+const NO_PRACTICE: PracticeRecords = { white: null, black: null };
+
+function describeFailure(error: unknown): string {
+  if (error instanceof Error && error.name === "EngineInitializationError") {
+    return "Stockfish could not start. Check that the engine files are available, then try again.";
+  }
+  if (error instanceof Error && error.name === "EngineTimeoutError") {
+    return "Stockfish took too long to analyze a position. Please try again.";
+  }
+  return "The game could not be analyzed. Please try again.";
+}
+
+function reviewMatchesGame(
+  review: WholeGameReview,
+  game: ParsedReviewGame,
+): boolean {
+  return (
+    review.metadata.moveCount === game.moves.length &&
+    review.moves.length === game.moves.length &&
+    review.moves.every((move, index) => move.ply === game.moves[index]?.ply)
+  );
+}
+
+/** Only a review the library still holds may stand in for an unfinished one. */
+function isKept({ origin }: CompleteReview): boolean {
+  return (
+    origin.kind === "saved" ||
+    origin.saving?.status === "saved" ||
+    origin.saving?.status === "tab-only"
+  );
+}
+
+/** Losing the shortcut must never cost the feature, so failures mean "none". */
+async function findSavedReview(
+  library: GameLibrary,
+  { game, parsed }: Pick<FoundGame, "game" | "parsed">,
+): Promise<GameReviewState> {
+  const saved = await library
+    .loadReview({ game, parsed })
+    .catch((): SavedReviewLookup => ({ status: "none" }));
+  switch (saved.status) {
+    case "ready":
+      return {
+        status: "complete",
+        review: saved.review,
+        origin: { kind: "saved", completedAt: saved.completedAt },
+        interruption: null,
+      };
+    case "none":
+      return { status: "idle", unusable: null };
+    default:
+      return { status: "idle", unusable: saved };
+  }
+}
+
+async function readPractice(
+  library: GameLibrary,
+  gameId: string,
+): Promise<PracticeRecords> {
+  const [white, black] = await Promise.all([
+    library.getPractice(gameId, "white").catch(() => null),
+    library.getPractice(gameId, "black").catch(() => null),
+  ]);
+  return { white, black };
+}
+
+/**
+ * One game and its review: opened from the library, restored without an
+ * engine when possible, analyzed only on request, and saved when finished.
+ */
+export function useGameReview(options: {
+  id: string;
+  library: GameLibrary | null;
+  readSession: (id: string) => ReviewSessionPayload | undefined;
+  analyzerFactory: () => EngineAnalyzer;
+  reviewRunner: typeof reviewGame;
+}) {
+  const { analyzerFactory, id, library, readSession, reviewRunner } = options;
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const runRef = useRef<Run | null>(null);
+  // Nothing of the previous game may show, not even for one frame.
+  const current = snapshot?.id === id ? snapshot : null;
+
+  const update = useCallback(
+    (change: (current: Snapshot) => Partial<Snapshot>) =>
+      setSnapshot((known) =>
+        known?.id === id ? { ...known, ...change(known) } : known,
+      ),
+    [id],
+  );
+
+  const stopRun = useCallback((): Run | null => {
+    const run = runRef.current;
+    if (!run) return null;
+    runRef.current = null;
+    run.controller.abort(new DOMException("Analysis cancelled", "AbortError"));
+    run.analyzer.dispose();
+    return run;
+  }, []);
+
+  useEffect(() => {
+    if (!library) return;
+    let active = true;
+    async function load(source: GameLibrary) {
+      const opened = await openGame(id, {
+        library: source,
+        readSession,
+      }).catch((): OpenedGame => ({ status: "unavailable" }));
+      if (!active) return;
+      const initial: Snapshot = {
+        id,
+        opened,
+        review: { status: "checking" },
+        practice: NO_PRACTICE,
+      };
+      setSnapshot(initial);
+      if (opened.status !== "found") return;
+      const [review, practice] = await Promise.all([
+        findSavedReview(source, opened),
+        readPractice(source, opened.game.id),
+      ]);
+      if (active) setSnapshot({ ...initial, review, practice });
+    }
+    void load(library);
+    return () => {
+      active = false;
+      stopRun();
+    };
+  }, [id, library, readSession, stopRun]);
+
+  const found = current?.opened.status === "found" ? current.opened : null;
+  const gameId = found?.game.id;
+  const parsed = found?.parsed;
+  const review = current?.review;
+  const unreviewed =
+    review?.status === "idle" ||
+    review?.status === "cancelled" ||
+    review?.status === "failed";
+
+  // Another tab can finish a review, mark a favorite, or record practice while
+  // this page is open.
+  useEffect(() => {
+    if (!library || !gameId || !parsed) return;
+    let active = true;
+    async function refresh(
+      source: GameLibrary,
+      openGameId: string,
+      moves: ParsedReviewGame,
+    ) {
+      const latest = await source.getGame(openGameId).catch(() => null);
+      if (!active || latest?.status !== "found") return;
+      const { game } = latest;
+      const practice = await readPractice(source, openGameId);
+      const arrived = unreviewed
+        ? await findSavedReview(source, { game, parsed: moves })
+        : null;
+      if (!active) return;
+      update((known) => ({
+        practice,
+        ...(known.opened.status === "found" && {
+          opened: { ...known.opened, game },
+        }),
+        ...(arrived?.status === "complete" && { review: arrived }),
+      }));
+    }
+    const unsubscribe = library.subscribe((change) => {
+      if (change.gameId === null || change.gameId === gameId) {
+        void refresh(library, gameId, parsed);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [gameId, library, parsed, unreviewed, update]);
+
+  function endWithout(kept: CompleteReview | null, interruption: Interruption) {
+    update(() => ({
+      review: kept ? { ...kept, interruption } : interruption,
+    }));
+  }
+
+  async function start() {
+    if (!library || !found || !review || runRef.current) return;
+    const { game: savedGame, parsed: game } = found;
+    const kept = review.status === "complete" && isKept(review) ? review : null;
+    let analyzer: EngineAnalyzer;
+    try {
+      analyzer = analyzerFactory();
+    } catch (error) {
+      endWithout(kept, { status: "failed", message: describeFailure(error) });
+      return;
+    }
+    const run: Run = { controller: new AbortController(), analyzer, kept };
+    const isCurrent = () => runRef.current === run;
+    runRef.current = run;
+    const showProgress = (progress: GameAnalysisProgress) =>
+      update(() => ({ review: { status: "running", progress } }));
+    showProgress({
+      phase: "analysis",
+      completedPositions: 0,
+      totalPositions: game.positions.length,
+    });
+
+    let finished: WholeGameReview;
+    try {
+      finished = await reviewRunner({
+        game,
+        analyzer,
+        signal: run.controller.signal,
+        onProgress: (progress) => {
+          if (isCurrent()) showProgress(progress);
+        },
+      });
+      if (!isCurrent()) return;
+      if (!reviewMatchesGame(finished, game)) {
+        throw new Error("The completed review does not match the loaded game.");
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      runRef.current = null;
+      analyzer.dispose();
+      endWithout(kept, { status: "failed", message: describeFailure(error) });
+      return;
+    }
+    runRef.current = null;
+    analyzer.dispose();
+
+    const show = (saving: SavingResult | null): CompleteReview => ({
+      status: "complete",
+      review: finished,
+      origin: { kind: "fresh", saving },
+      interruption: null,
+    });
+    update(() => ({ review: show(null) }));
+    const saving = await library
+      .saveReview({ gameId: savedGame.id, parsed: game, review: finished })
+      .catch((): SavingResult => ({ status: "not-saved", reason: "failed" }));
+    update(({ review: shown }) =>
+      shown.status === "complete" && shown.review === finished
+        ? { review: show(saving) }
+        : {},
+    );
+  }
+
+  function cancel() {
+    const run = stopRun();
+    if (run) endWithout(run.kept, { status: "cancelled" });
+  }
+
+  return {
+    opened: current?.opened ?? null,
+    state: current?.review ?? { status: "checking" as const },
+    practice: current?.practice ?? NO_PRACTICE,
+    start,
+    cancel,
+  };
+}

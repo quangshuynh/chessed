@@ -253,6 +253,7 @@ kbd {
   border-radius: 0.25rem;
   font: inherit;
   font-size: 0.9em;
+  white-space: nowrap;
 }
 
 /* Shell */

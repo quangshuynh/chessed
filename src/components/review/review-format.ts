@@ -1,5 +1,6 @@
 import type { OrdinaryMoveClassification } from "@/lib/review/classification";
 import type { EvaluationGraphPoint } from "@/lib/review/evaluation-graph";
+import type { ReviewMove } from "@/lib/review/game-review";
 import type { EngineEvaluation, TerminalReason } from "@/lib/review/interfaces";
 import type { SpecialMoveClassification } from "@/lib/review/special-classification";
 import type { PlayerAccuracy } from "@/lib/review/accuracy";
@@ -39,6 +40,26 @@ export function formatClassification(
   classification: OrdinaryMoveClassification,
 ): string {
   return CLASSIFICATION_LABELS[classification];
+}
+
+export interface MoveLabel {
+  key: OrdinaryMoveClassification | SpecialMoveClassification | "unavailable";
+  text: string;
+}
+
+/** The one label shown for a move; a special label wins over the ordinary. */
+export function moveLabel(
+  move: Pick<ReviewMove, "classification" | "specialClassification">,
+): MoveLabel {
+  if (move.specialClassification) {
+    const key = move.specialClassification.classification;
+    return { key, text: formatSpecialClassification(key) };
+  }
+  if (move.classification.status === "classified") {
+    const key = move.classification.classification;
+    return { key, text: formatClassification(key) };
+  }
+  return { key: "unavailable", text: "Unavailable" };
 }
 
 export function formatTerminalReason(reason: TerminalReason): string {

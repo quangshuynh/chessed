@@ -1,0 +1,291 @@
+// @vitest-environment jsdom
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { GameLibrary, type LibraryChannel } from "@/lib/library/game-library";
+import { createMemoryStorage } from "@/lib/library/memory-storage";
+import type { LibraryStorage } from "@/lib/library/storage";
+import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { ReviewSessionPayload } from "@/lib/review/session-store";
+import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
+
+import { ReviewPage } from "./review-page";
+
+vi.mock("next/link", () => ({
+  default: ({ children, href }: { children: ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock("react-chessboard", () => ({
+  Chessboard: ({ options }: { options: { position: string } }) => (
+    <div data-testid="board" data-position={options.position} />
+  ),
+}));
+
+afterEach(cleanup);
+
+const PGN =
+  '[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0';
+const { game: parsed, review } = scriptedReview(PGN, [
+  cp(30),
+  cp(30),
+  cp(20),
+  cp(20),
+  cp(10),
+  [[cp(0), "g6 Qf3 Nf6"]],
+  mate(1),
+]);
+const payload: ReviewSessionPayload = {
+  source: "manual-pgn",
+  pgn: PGN,
+  createdAt: "2026-10-04T12:00:00.000Z",
+};
+
+function createLibrary(
+  options: { device?: LibraryStorage | null; channel?: LibraryChannel } = {},
+) {
+  return new GameLibrary({
+    device:
+      options.device === undefined ? createMemoryStorage() : options.device,
+    channel: options.channel,
+    now: () => new Date("2026-10-04T12:00:00.000Z"),
+  });
+}
+
+async function importGame(library: GameLibrary): Promise<string> {
+  return (await library.importGame(payload)).game.id;
+}
+
+function analyzer() {
+  return {
+    analyzePosition: vi.fn(),
+    dispose: vi.fn(),
+  } satisfies EngineAnalyzer;
+}
+
+function open(
+  library: GameLibrary,
+  id: string,
+  options: {
+    analyzerFactory?: () => EngineAnalyzer;
+    reviewRunner?: typeof import("@/lib/analysis/review-game").reviewGame;
+    session?: ReviewSessionPayload;
+  } = {},
+) {
+  return render(
+    <ReviewPage
+      sessionId={id}
+      library={library}
+      sessionReader={() => options.session}
+      analyzerFactory={options.analyzerFactory ?? analyzer}
+      reviewRunner={options.reviewRunner ?? vi.fn(async () => review)}
+      soundPlayer={vi.fn()}
+    />,
+  );
+}
+
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
+const savedReview = async (library: GameLibrary, id: string) => {
+  const found = await library.getGame(id);
+  if (found.status !== "found") throw new Error("The game is gone.");
+  return library.loadReview({ game: found.game, parsed });
+};
+
+describe("a review that survives the page", () => {
+  it("is saved when the analysis finishes and reopened without an engine", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    const first = open(library, id);
+    fireEvent.click(await button("Analyze Game"));
+    expect(await screen.findByText("Saved on this device.")).toBeTruthy();
+    first.unmount();
+
+    const analyzerFactory = vi.fn(analyzer);
+    const reviewRunner = vi.fn();
+    open(library, id, { analyzerFactory, reviewRunner });
+    await button("Analyze Again");
+    expect(screen.getByText(/The engine did not run again/)).toBeTruthy();
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Black move Nf6, Blunder" }),
+    ).toBeTruthy();
+    expect(analyzerFactory).not.toHaveBeenCalled();
+    expect(reviewRunner).not.toHaveBeenCalled();
+  });
+
+  it("does not offer analysis before it knows whether a review is saved", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    const lookup = Promise.withResolvers<never>();
+    vi.spyOn(library, "loadReview").mockReturnValue(lookup.promise);
+    open(library, id);
+    expect(await screen.findByText("Looking for a saved review…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Analyze Game" })).toBeNull();
+    expect(screen.queryByText(/has not been run/)).toBeNull();
+    await act(async () => lookup.reject(new Error("storage broke")));
+    // Losing the shortcut must never cost the feature itself.
+    expect(await button("Analyze Game")).toBeTruthy();
+  });
+
+  it("brings the saved review back when a new analysis is cancelled", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    await library.saveReview({ gameId: id, parsed, review });
+    const running = analyzer();
+    open(library, id, {
+      analyzerFactory: () => running,
+      reviewRunner: ({ signal }) =>
+        new Promise((_, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason)),
+        ),
+    });
+    fireEvent.click(await button("Analyze Again"));
+    fireEvent.click(await button("Cancel analysis"));
+    expect(
+      await screen.findByText(
+        "The new analysis was cancelled. This is still the saved review.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+    expect(running.dispose).toHaveBeenCalledTimes(1);
+    expect(await savedReview(library, id)).toMatchObject({ status: "ready" });
+  });
+
+  it("brings the saved review back when a new analysis fails", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    await library.saveReview({ gameId: id, parsed, review });
+    open(library, id, {
+      reviewRunner: vi.fn().mockRejectedValue(new Error("engine crashed")),
+    });
+    fireEvent.click(await button("Analyze Again"));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /could not be analyzed.*saved review/,
+    );
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+  });
+
+  it("stores nothing for an analysis that was interrupted", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    const view = open(library, id, {
+      reviewRunner: () => new Promise(() => undefined),
+    });
+    fireEvent.click(await button("Analyze Game"));
+    await button("Cancel analysis");
+    view.unmount();
+    expect(await savedReview(library, id)).toEqual({ status: "none" });
+  });
+
+  it("explains a review it cannot show instead of showing it", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    for (const [lookup, text] of [
+      [
+        { status: "outdated", completedAt: "2026-09-01T12:00:00.000Z" },
+        /reviewed on .*2026.* with an earlier engine setup/,
+      ],
+      [
+        { status: "evicted", completedAt: "2026-09-01T12:00:00.000Z" },
+        /engine data .* removed to save space/,
+      ],
+      [{ status: "damaged" }, /damaged and has been discarded/],
+    ] as const) {
+      vi.spyOn(library, "loadReview").mockResolvedValueOnce(lookup);
+      const view = open(library, id);
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(await button("Analyze Game")).toBeTruthy();
+      expect(screen.queryByText(/^Engine evaluation:/)).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("says so when a review only lasts as long as the tab", async () => {
+    const library = createLibrary({ device: null });
+    const id = await importGame(library);
+    open(library, id);
+    fireEvent.click(await button("Analyze Game"));
+    expect(
+      await screen.findByText(
+        /Kept in this tab only.*does not let Chessed store/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("does not save a review for a game that was removed meanwhile", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    open(library, id, {
+      reviewRunner: async () => {
+        await library.removeGame(id);
+        return review;
+      },
+    });
+    fireEvent.click(await button("Analyze Game"));
+    expect(
+      await screen.findByText(/removed from the library.*was not saved/),
+    ).toBeTruthy();
+    expect((await library.listGames()).entries).toEqual([]);
+  });
+
+  it("picks up a review that finished in another tab", async () => {
+    const device = createMemoryStorage();
+    const listeners: ((event: MessageEvent) => void)[] = [];
+    const here = createLibrary({
+      device,
+      channel: {
+        postMessage: () => undefined,
+        addEventListener: ((_: string, listener: never) =>
+          listeners.push(listener)) as LibraryChannel["addEventListener"],
+      },
+    });
+    const elsewhere = createLibrary({
+      device,
+      channel: {
+        postMessage: (data) =>
+          listeners.forEach((listener) => listener({ data } as MessageEvent)),
+        addEventListener: () => undefined,
+      },
+    });
+    const id = await importGame(here);
+    open(here, id);
+    await button("Analyze Game");
+    await act(async () => {
+      await elsewhere.saveReview({ gameId: id, parsed, review });
+    });
+    expect(await button("Analyze Again")).toBeTruthy();
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+  });
+
+  it("adopts a game from an older link into the library", async () => {
+    const library = createLibrary();
+    open(library, "an-old-session-id", { session: payload });
+    fireEvent.click(await button("Analyze Game"));
+    await screen.findByText("Saved on this device.");
+    const { entries } = await library.listGames();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].game.review?.black.blunders).toBe(1);
+  });
+
+  it("links to practice for whoever has something to practice", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    await library.saveReview({ gameId: id, parsed, review });
+    open(library, id);
+    const links = await screen.findAllByRole("link", { name: /Practice/ });
+    await waitFor(() =>
+      expect(links.map((link) => link.getAttribute("href"))).toContain(
+        `/practice/${id}?side=black`,
+      ),
+    );
+  });
+});
