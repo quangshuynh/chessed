@@ -1,0 +1,82 @@
+import { useEffect, useReducer, useRef } from "react";
+
+import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import {
+  createPracticeEngine,
+  type PracticeEngine,
+} from "@/lib/training/practice-engine";
+import type { PracticeOutcome } from "@/lib/training/practice-outcome";
+import type { PracticePosition } from "@/lib/training/practice-positions";
+import {
+  practiceReducer,
+  startPractice,
+} from "@/lib/training/practice-session";
+
+/**
+ * One sitting: the session's state, the engine that judges unclear answers,
+ * and a report for every position the moment the player is done with it.
+ */
+export function usePracticeSession(options: {
+  initialPositions: readonly PracticePosition[];
+  gamePositions: readonly string[];
+  analyzerFactory: () => EngineAnalyzer;
+  onOutcome: (ply: number, outcome: PracticeOutcome) => void;
+}) {
+  const { analyzerFactory, gamePositions, onOutcome } = options;
+  const [session, dispatch] = useReducer(
+    practiceReducer,
+    options.initialPositions,
+    startPractice,
+  );
+  const engineRef = useRef<PracticeEngine | null>(null);
+  const reportedRef = useRef(0);
+  const { attemptUci, index, positions, results, step } = session;
+  const finished = step === "finished";
+
+  // The engine lives exactly as long as there is something to judge.
+  useEffect(() => {
+    if (finished) return;
+    const engine = createPracticeEngine({ analyzerFactory });
+    engineRef.current = engine;
+    engine.prepare(positions[0].move.fenBefore);
+    return () => {
+      engineRef.current = null;
+      engine.dispose();
+    };
+  }, [analyzerFactory, finished, positions]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (step !== "checking" || !attemptUci || !engine) return;
+    const controller = new AbortController();
+    const position = positions[index];
+    engine
+      .judge({
+        position,
+        attemptUci,
+        earlierPositions: gamePositions.slice(0, position.move.ply),
+        signal: controller.signal,
+      })
+      .then(
+        (judgement) => {
+          if (controller.signal.aborted) return;
+          dispatch({ type: "judged", index, uci: attemptUci, judgement });
+        },
+        // Only an abandoned check rejects, and nobody waits for that one.
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, [attemptUci, gamePositions, index, positions, step]);
+
+  // Results arrive in order, so everything after the last report is new.
+  useEffect(() => {
+    for (;;) {
+      const result = results[reportedRef.current];
+      if (!result) return;
+      onOutcome(positions[reportedRef.current].move.ply, result);
+      reportedRef.current += 1;
+    }
+  }, [onOutcome, positions, results]);
+
+  return { session, dispatch, engineRef };
+}

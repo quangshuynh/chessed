@@ -154,6 +154,10 @@ function summarizePlayer(
         move.classification.status === "classified" &&
         move.classification.classification === classification,
     ).length;
+  const practicePlies = (includeInaccuracies: boolean) =>
+    selectPracticePositions(review, color, { includeInaccuracies }).map(
+      ({ move }) => move.ply,
+    );
   return {
     accuracy: review.accuracy[color].value,
     inaccuracies: classified("inaccuracy"),
@@ -162,9 +166,10 @@ function summarizePlayer(
     misses: moves.filter(
       (move) => move.specialClassification?.classification === "miss",
     ).length,
-    practicePlies: selectPracticePositions(review, color).map(
-      ({ move }) => move.ply,
-    ),
+    practicePlies: {
+      mistakes: practicePlies(false),
+      withInaccuracies: practicePlies(true),
+    },
   };
 }
 

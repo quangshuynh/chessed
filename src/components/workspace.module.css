@@ -1,0 +1,122 @@
+/* One board and everything about it. Reviewing and practising share this
+   frame, so the board stays where it is when moving between them. */
+.page {
+  /* The board, two rows around it, and their gaps always fit on one screen. */
+  --board-size: clamp(
+    16rem,
+    min(100vw - 2 * var(--page-gutter), 100dvh - 6.5rem),
+    44rem
+  );
+  /* In one column, everything lines up with the board. */
+  --content-width: var(--board-size);
+  padding: 0.75rem var(--page-gutter) 3rem;
+}
+.layout,
+.page > section {
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem 1.5rem;
+}
+
+.header {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.header h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.header p {
+  margin: 0.15rem 0 0;
+  color: var(--text-muted);
+}
+
+.board {
+  min-width: 0;
+  scroll-margin-top: 0.75rem;
+}
+.stack {
+  width: var(--board-size);
+  max-width: 100%;
+  margin-inline: auto;
+  display: grid;
+  gap: 0.4rem;
+}
+.navigation {
+  width: var(--board-size);
+  max-width: 100%;
+  min-height: 2.5rem;
+  margin: 0.6rem auto 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.side {
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (max-width: 30rem) {
+  .navigation button {
+    padding-inline: 0.8rem;
+  }
+  .wideOnly {
+    display: none;
+  }
+}
+
+@media (min-width: 61.25rem), (min-width: 40rem) and (max-height: 31.99rem) {
+  .page {
+    --board-size: clamp(16rem, min(100dvh - 15rem, 100vw - 24rem), 48rem);
+    --content-width: var(--page-width);
+  }
+  .layout {
+    grid-template-columns: var(--board-size) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "board header"
+      "board side";
+    gap: 0.75rem 1.5rem;
+  }
+  .header {
+    grid-area: header;
+  }
+  .board {
+    grid-area: board;
+  }
+  .side {
+    grid-area: side;
+  }
+}
+/* A phone on its side: board and controls stay put while the rest scrolls. */
+@media (min-width: 40rem) and (max-height: 31.99rem) {
+  .page {
+    --board-size: clamp(13rem, 100dvh - 8.5rem, 24rem);
+  }
+  .board {
+    --player-size: 1.6rem;
+    position: sticky;
+    top: 0.5rem;
+    align-self: start;
+  }
+}
+/* Tall enough for a workspace that fills the screen and scrolls inside. */
+@media (min-width: 61.25rem) and (min-height: 32rem) {
+  .layout {
+    height: calc(100dvh - 5.5rem);
+  }
+  .side {
+    overflow-y: auto;
+  }
+}

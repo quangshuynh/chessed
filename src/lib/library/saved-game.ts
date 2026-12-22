@@ -31,8 +31,8 @@ export interface SavedPlayerReview {
   mistakes: number;
   blunders: number;
   misses: number;
-  /** Plies of this player's positions worth practising. */
-  practicePlies: number[];
+  /** Plies of the positions worth practising, under either preference. */
+  practicePlies: { mistakes: number[]; withInaccuracies: number[] };
 }
 
 export interface SavedReviewSummary {
@@ -223,13 +223,18 @@ const PLAYER_SHAPE: Shape<SavedPlayer> = {
   rating: nullable(count),
 };
 
+const plies: Check = (value) => Array.isArray(value) && value.every(count);
+
 const PLAYER_REVIEW_SHAPE: Shape<SavedPlayerReview> = {
   accuracy: nullable(percentage),
   inaccuracies: count,
   mistakes: count,
   blunders: count,
   misses: count,
-  practicePlies: (value) => Array.isArray(value) && value.every(count),
+  practicePlies: matches<SavedPlayerReview["practicePlies"]>({
+    mistakes: plies,
+    withInaccuracies: plies,
+  }),
 };
 
 const REVIEW_SHAPE: Shape<SavedReviewSummary> = {

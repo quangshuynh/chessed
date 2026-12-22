@@ -4,6 +4,7 @@ import type { ReviewMove, WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
 import { TRAINING_POLICY } from "./policy";
+import { practiceStateOf, type PracticeOutcomes } from "./practice-outcome";
 
 /** The label the review itself shows for the move. */
 export type PracticeKind = "blunder" | "mistake" | "miss" | "inaccuracy";
@@ -89,4 +90,17 @@ export function choosePracticeSet(
     .sort((left, right) => right.outcomeCost - left.outcomeCost)
     .slice(0, options.size ?? TRAINING_POLICY.sessionSize)
     .sort((left, right) => left.move.ply - right.move.ply);
+}
+
+/** One sitting: what is still open first, and everything again after that. */
+export function nextPracticeSet(
+  positions: readonly PracticePosition[],
+  outcomes: PracticeOutcomes,
+): PracticePosition[] {
+  const inState = (state: ReturnType<typeof practiceStateOf>) =>
+    positions.filter(
+      ({ move }) => practiceStateOf(outcomes, move.ply) === state,
+    );
+  const open = inState("open");
+  return choosePracticeSet(open.length > 0 ? open : inState("solved"));
 }

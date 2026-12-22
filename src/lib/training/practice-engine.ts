@@ -51,9 +51,13 @@ export function createPracticeEngine(options: {
   return {
     prepare(fen) {
       if (disposed || analyzer) return;
-      engine()
-        .analyzePosition({ fen, limit: { kind: "depth", value: 1 } })
-        .catch(() => undefined);
+      try {
+        engine()
+          .analyzePosition({ fen, limit: { kind: "depth", value: 1 } })
+          .catch(() => undefined);
+      } catch {
+        // No engine for now. The answer that needs one will try again.
+      }
     },
 
     async judge({ position, attemptUci, earlierPositions, signal }) {
@@ -66,9 +70,8 @@ export function createPracticeEngine(options: {
       const key = `${position.move.fenBefore}|${attemptUci}`;
       const known = judgements.get(key);
       if (known) return known;
-      const current = engine();
       try {
-        const analysis = await current.analyzePosition({
+        const analysis = await engine().analyzePosition({
           ...attemptCheckRequest(position, attemptUci),
           signal,
         });

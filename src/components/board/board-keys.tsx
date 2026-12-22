@@ -24,6 +24,13 @@ const STEPS: Record<string, { rows: number; columns: number }> = {
   ArrowRight: { rows: 0, columns: 1 },
 };
 
+/** Puts focus on the playable board inside, at the square last visited. */
+export function focusBoard(container: HTMLElement | null): void {
+  container
+    ?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')
+    ?.focus();
+}
+
 /**
  * Lays an invisible grid over the board so it can be played and read without
  * a pointer. The whole grid is one tab stop; arrows move between squares.

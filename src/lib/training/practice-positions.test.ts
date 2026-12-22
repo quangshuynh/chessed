@@ -4,9 +4,11 @@ import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
 
 import {
   choosePracticeSet,
+  nextPracticeSet,
   selectPracticePositions,
   type PracticePosition,
 } from "./practice-positions";
+import type { PracticeStatus } from "./practice-outcome";
 
 const describeAll = (positions: readonly PracticePosition[]) =>
   positions.map(({ move, kind }) => `${move.ply}:${move.san}:${kind}`);
@@ -219,5 +221,35 @@ describe("choosing a practice set", () => {
     expect(
       plies(choosePracticeSet(all, { size: 2, exclude: new Set([9]) })),
     ).toEqual([15, 21]);
+  });
+
+  it("offers what is still open first and everything again after that", () => {
+    const record = (statuses: Record<number, PracticeStatus>) =>
+      Object.fromEntries(
+        Object.entries(statuses).map(([ply, status]) => [
+          ply,
+          { status, attempts: 1 },
+        ]),
+      );
+    expect(plies(nextPracticeSet(all, {}))).toEqual([3, 9, 15, 21]);
+    expect(
+      plies(
+        nextPracticeSet(
+          all,
+          record({ 3: "solved", 9: "skipped", 15: "assisted", 21: "revealed" }),
+        ),
+      ),
+    ).toEqual([9, 21]);
+    const done = { 3: "solved", 9: "solved", 15: "assisted" } as const;
+    expect(
+      plies(nextPracticeSet(all, record({ ...done, 21: "solved" }))),
+    ).toEqual([3, 9, 15, 21]);
+    // A withdrawn mistake is neither open nor worth repeating.
+    expect(
+      plies(nextPracticeSet(all, record({ ...done, 21: "disputed" }))),
+    ).toEqual([3, 9, 15]);
+    expect(nextPracticeSet(all.slice(0, 1), record({ 3: "disputed" }))).toEqual(
+      [],
+    );
   });
 });

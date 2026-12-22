@@ -23,7 +23,7 @@ function statusText(
     case "idle":
       return state.unusable
         ? describeUnusable(state.unusable)
-        : "Engine review has not been run. You can still explore every move.";
+        : "Engine review has not been run.";
     case "running":
       return "Stockfish is analyzing this game in your browser.";
     case "cancelled":
@@ -92,9 +92,9 @@ export function ReviewStatus({
 }: {
   found: FoundGame;
   state: GameReviewState;
-  /** Null until a review is on screen. */
+  /** Null until a review is on screen, and `summaryId` with it. */
   offer: PracticeOffer | null;
-  summaryId: string;
+  summaryId?: string;
   onAnalyze: () => void;
   onCancel: () => void;
 }) {
@@ -108,7 +108,7 @@ export function ReviewStatus({
         <div role="status" data-state={state.status} className={styles.message}>
           {text && <p>{text}</p>}
         </div>
-        {offer && (
+        {offer && summaryId && (
           <a href={`#${summaryId}`} className="text-link">
             Game summary
           </a>

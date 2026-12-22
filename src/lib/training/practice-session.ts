@@ -10,11 +10,6 @@ export type PracticeStep =
   | "revealed"
   | "finished";
 
-export interface PositionResult {
-  status: PracticeStatus | "not-counted";
-  attempts: number;
-}
-
 export interface PracticeSession {
   positions: readonly PracticePosition[];
   index: number;
@@ -25,7 +20,7 @@ export interface PracticeSession {
   attemptUci: string | null;
   judgement: AttemptJudgement | null;
   /** One per position; null until the player is done with it. */
-  results: readonly (PositionResult | null)[];
+  results: readonly (PracticeOutcome | null)[];
 }
 
 export type PracticeAction =
@@ -45,7 +40,7 @@ export interface PracticeSummary {
   assisted: number;
   revealed: number;
   skipped: number;
-  notCounted: number;
+  disputed: number;
   unsolvedPlies: number[];
 }
 
@@ -71,7 +66,7 @@ export function startPractice(
 
 function withResult(
   session: PracticeSession,
-  result: PositionResult,
+  result: PracticeOutcome,
 ): PracticeSession {
   return {
     ...session,
@@ -102,7 +97,7 @@ function applyJudgement(
       });
     case "disputed":
       return withResult(answered, {
-        status: "not-counted",
+        status: "disputed",
         attempts: wrongAttempts,
       });
     case "inconclusive":
@@ -179,7 +174,7 @@ export function practiceReducer(
 }
 
 export function summarizePractice(session: PracticeSession): PracticeSummary {
-  const count = (status: PositionResult["status"]) =>
+  const count = (status: PracticeStatus) =>
     session.results.filter((result) => result?.status === status).length;
   return {
     total: session.positions.length,
@@ -187,7 +182,7 @@ export function summarizePractice(session: PracticeSession): PracticeSummary {
     assisted: count("assisted"),
     revealed: count("revealed"),
     skipped: count("skipped"),
-    notCounted: count("not-counted"),
+    disputed: count("disputed"),
     unsolvedPlies: session.positions
       .filter((_, index) => {
         const status = session.results[index]?.status;
@@ -197,20 +192,13 @@ export function summarizePractice(session: PracticeSession): PracticeSummary {
   };
 }
 
-/** What is worth remembering, keyed by game ply. */
+/** What to remember, keyed by game ply. */
 export function sessionOutcomes(
   session: PracticeSession,
 ): Record<string, PracticeOutcome> {
   return Object.fromEntries(
     session.results.flatMap((result, index) =>
-      result && result.status !== "not-counted"
-        ? [
-            [
-              session.positions[index].move.ply,
-              { status: result.status, attempts: result.attempts },
-            ],
-          ]
-        : [],
+      result ? [[session.positions[index].move.ply, result]] : [],
     ),
   );
 }

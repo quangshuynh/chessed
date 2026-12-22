@@ -47,6 +47,11 @@ export interface StockfishAnalyzerOptions {
   timeoutMs?: number;
 }
 
+/** The engine every page uses unless it is given another. */
+export function createStockfishAnalyzer(): EngineAnalyzer {
+  return new StockfishAnalyzer();
+}
+
 export class StockfishAnalyzer implements EngineAnalyzer {
   private worker?: UciWorker;
   private initialization?: Promise<EngineIdentity>;

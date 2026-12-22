@@ -77,12 +77,14 @@ export function PlayerIdentity({
   boardSide: "top" | "bottom";
   playerRole?: "reviewed" | "opponent";
   accuracy?: PlayerAccuracy;
-  accuracyState: AccuracyState;
+  /** Leave out where accuracy has no place, such as while practising. */
+  accuracyState?: AccuracyState;
   accuracyMethodology?: WholeGameReview["accuracy"]["methodology"]["version"];
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const avatarUrl = allowedAvatarUrl(profile?.avatarUrl);
-  const { label, text } = describeAccuracy(color, accuracyState, accuracy);
+  const shown =
+    accuracyState && describeAccuracy(color, accuracyState, accuracy);
 
   return (
     <div
@@ -108,21 +110,23 @@ export function PlayerIdentity({
         <strong>{name}</strong>
         {rating !== null && <small>{rating}</small>}
       </span>
-      <span
-        className={styles.accuracy}
-        aria-label={label}
-        data-accuracy-color={color}
-        data-accuracy-methodology={accuracyMethodology}
-      >
-        {accuracyState === "complete" &&
-          accuracy &&
-          accuracy.unavailableMoveCount > 0 && (
-            <small className={styles.coverage}>
-              {formatAccuracyCoverage(accuracy)}
-            </small>
-          )}
-        <small>Accuracy</small> <strong>{text}</strong>
-      </span>
+      {shown && (
+        <span
+          className={styles.accuracy}
+          aria-label={shown.label}
+          data-accuracy-color={color}
+          data-accuracy-methodology={accuracyMethodology}
+        >
+          {accuracyState === "complete" &&
+            accuracy &&
+            accuracy.unavailableMoveCount > 0 && (
+              <small className={styles.coverage}>
+                {formatAccuracyCoverage(accuracy)}
+              </small>
+            )}
+          <small>Accuracy</small> <strong>{shown.text}</strong>
+        </span>
+      )}
     </div>
   );
 }

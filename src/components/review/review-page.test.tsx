@@ -190,6 +190,7 @@ function renderPage(
     ) => Promise<import("@/lib/sources/chesscom/types").ChessComPlayerProfile>;
     soundPlayer?: (sound: import("@/lib/chess/move-sound").MoveSound) => void;
     session?: ReviewSessionPayload;
+    initialPly?: number;
     clipboardWriter?: (text: string) => Promise<void>;
     reportDownloader?: (file: import("./review-page").ReportFile) => void;
   } = {},
@@ -199,6 +200,7 @@ function renderPage(
       sessionId="session"
       library={library}
       sessionReader={() => options.session ?? session}
+      initialPly={options.initialPly}
       analyzerFactory={options.analyzerFactory ?? analyzer}
       reviewRunner={options.reviewRunner}
       profileLoader={options.profileLoader}
@@ -1233,6 +1235,22 @@ describe("keyboard move navigation", () => {
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     expect(plyLabel()).toBe("Starting position / 5");
   });
+
+  it.each([
+    [3, 3],
+    // Typed by hand, or meant for a longer game.
+    [40, 5],
+  ])(
+    "opens at the move a link points to and goes on from there (%i)",
+    async (initialPly, shown) => {
+      renderPage({ initialPly });
+      await loaded();
+      expect(plyLabel()).toBe(`Ply ${shown} / 5`);
+      expect(boardFen()).toBe(game.positions[shown]);
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(boardFen()).toBe(game.positions[shown - 1]);
+    },
+  );
 
   it("consumes a handled arrow but not modified or unrelated keys", async () => {
     renderPage();

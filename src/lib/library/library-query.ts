@@ -1,5 +1,9 @@
 import type { TimeClass } from "@/lib/chess/time-control";
 import type { PlayerColor } from "@/lib/review/move-quality";
+import {
+  practiceStateOf,
+  type PracticeState,
+} from "@/lib/training/practice-outcome";
 
 import { isCurrentAnalysisKey } from "./analysis-profile";
 import type { LibraryEntry } from "./game-library";
@@ -79,27 +83,41 @@ export interface PracticeProgress {
   remaining: number;
 }
 
-export function isSolved(practice: SavedPractice | null, ply: number): boolean {
-  const status = practice?.outcomes[ply]?.status;
-  return status === "solved" || status === "assisted";
-}
-
 export function progressThrough(
   plies: readonly number[],
-  practice: SavedPractice | null,
+  practice: Pick<SavedPractice, "outcomes"> | null,
 ): PracticeProgress {
-  const solved = plies.filter((ply) => isSolved(practice, ply)).length;
-  return { total: plies.length, solved, remaining: plies.length - solved };
+  const count = (state: PracticeState) =>
+    plies.filter((ply) => practiceStateOf(practice?.outcomes, ply) === state)
+      .length;
+  const solved = count("solved");
+  const remaining = count("open");
+  return { total: solved + remaining, solved, remaining };
+}
+
+export interface PracticeScope {
+  /** Follows the preference of the same name; off unless asked for. */
+  includeInaccuracies?: boolean;
+}
+
+/** Plies one player can practice, or null without a review to rely on. */
+export function practicePlies(
+  game: Pick<SavedGame, "contentKey" | "review">,
+  side: PlayerColor,
+  { includeInaccuracies = false }: PracticeScope = {},
+): readonly number[] | null {
+  const plies = currentSummary(game)?.[side].practicePlies;
+  if (!plies) return null;
+  return includeInaccuracies ? plies.withInaccuracies : plies.mistakes;
 }
 
 export function practiceProgress(
   entry: Pick<LibraryEntry, "game" | "practice">,
   side: PlayerColor,
+  scope?: PracticeScope,
 ): PracticeProgress | null {
-  const summary = currentSummary(entry.game);
-  return summary
-    ? progressThrough(summary[side].practicePlies, entry.practice[side])
-    : null;
+  const plies = practicePlies(entry.game, side, scope);
+  return plies && progressThrough(plies, entry.practice[side]);
 }
 
 /**
@@ -153,10 +171,12 @@ function matchesDates(game: SavedGame, from: string, to: string): boolean {
 function remainingPractice(
   entry: LibraryEntry,
   side: PlayerColor | null,
+  scope: PracticeScope,
 ): number {
   const sides: PlayerColor[] = side ? [side] : ["white", "black"];
   return sides.reduce(
-    (total, color) => total + (practiceProgress(entry, color)?.remaining ?? 0),
+    (total, color) =>
+      total + (practiceProgress(entry, color, scope)?.remaining ?? 0),
     0,
   );
 }
@@ -165,9 +185,10 @@ function matchesReview(
   entry: LibraryEntry,
   side: PlayerColor | null,
   review: LibraryQuery["review"],
+  scope: PracticeScope,
 ): boolean {
   if (review === "any") return true;
-  if (review === "practice") return remainingPractice(entry, side) > 0;
+  if (review === "practice") return remainingPractice(entry, side, scope) > 0;
   return (reviewStatus(entry.game) === "reviewed") === (review === "reviewed");
 }
 
@@ -201,6 +222,7 @@ function byKey<T extends string | number>(
 
 function comparator(
   query: LibraryQuery,
+  scope: PracticeScope,
 ): (left: LibraryEntry, right: LibraryEntry) => number {
   const side = ({ game }: LibraryEntry) => perspectiveOf(game, query.player);
   switch (query.sort) {
@@ -213,7 +235,7 @@ function comparator(
     case "played-oldest":
       return byKey(({ game }) => game.playedOn, 1);
     case "practice-most":
-      return byKey((entry) => remainingPractice(entry, side(entry)), -1);
+      return byKey((entry) => remainingPractice(entry, side(entry), scope), -1);
     case "accuracy-lowest":
       return byKey((entry) => accuracyOf(entry, side(entry)), 1);
     case "player":
@@ -228,6 +250,7 @@ function comparator(
 export function filterLibrary(
   entries: readonly LibraryEntry[],
   query: LibraryQuery,
+  scope: PracticeScope = {},
 ): LibraryEntry[] {
   return entries
     .filter((entry) => {
@@ -239,9 +262,9 @@ export function filterLibrary(
         matchesResult(game, side, query.result) &&
         (query.timeClass === "any" || game.timeClass === query.timeClass) &&
         matchesDates(game, query.playedFrom, query.playedTo) &&
-        matchesReview(entry, side, query.review) &&
+        matchesReview(entry, side, query.review, scope) &&
         (!query.favoritesOnly || game.favorite)
       );
     })
-    .sort(comparator(query));
+    .sort(comparator(query, scope));
 }

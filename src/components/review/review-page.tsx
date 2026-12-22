@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -18,8 +17,10 @@ import {
   usePreferences,
 } from "@/components/library/use-library";
 import { PageMessage } from "@/components/page-message";
+import { UnopenedGame } from "@/components/unopened-game";
+import workspace from "@/components/workspace.module.css";
 import { reviewGame } from "@/lib/analysis/review-game";
-import { StockfishAnalyzer } from "@/lib/analysis/stockfish";
+import { createStockfishAnalyzer } from "@/lib/analysis/stockfish";
 import { getMoveSound } from "@/lib/chess/move-sound";
 import { getGameLibrary } from "@/lib/library/browser-library";
 import type { GameLibrary } from "@/lib/library/game-library";
@@ -65,6 +66,8 @@ export type { ReportFile };
 
 export interface ReviewPageProps {
   sessionId: string;
+  /** Opens the game after this many half-moves. */
+  initialPly?: number;
   library?: GameLibrary;
   sessionReader?: (sessionId: string) => ReviewSessionPayload | undefined;
   analyzerFactory?: () => EngineAnalyzer;
@@ -95,15 +98,12 @@ const ACCURACY_STATES: Record<GameReviewState["status"], AccuracyState> = {
   complete: "complete",
 };
 
-function createAnalyzer(): EngineAnalyzer {
-  return new StockfishAnalyzer();
-}
-
 export function ReviewPage({
   sessionId,
+  initialPly = 0,
   library: providedLibrary,
   sessionReader = readReviewSession,
-  analyzerFactory = createAnalyzer,
+  analyzerFactory = createStockfishAnalyzer,
   reviewRunner = reviewGame,
   profileLoader = loadChessComProfile,
   soundPlayer = playNavigationSound,
@@ -126,6 +126,7 @@ export function ReviewPage({
       // A different link starts over: position, orientation, and messages.
       key={sessionId}
       found={opened}
+      initialPly={initialPly}
       library={library}
       state={state}
       practice={practice}
@@ -139,36 +140,9 @@ export function ReviewPage({
   );
 }
 
-const UNOPENED = {
-  missing:
-    "Review session not found. The game may have been removed, or it was opened in another browser.",
-  unreadable: "Stored PGN could not be parsed.",
-  unavailable:
-    "Your saved games cannot be reached right now, so this one may still exist. Close other Chessed tabs and reload this page, or open the game again.",
-} as const;
-
-function UnopenedGame({ reason }: { reason: keyof typeof UNOPENED }) {
-  return (
-    <PageMessage
-      tone="problem"
-      actions={
-        <>
-          <Link href="/" className="button button-primary">
-            Open a game
-          </Link>
-          <Link href="/library" className="button">
-            Go to your library
-          </Link>
-        </>
-      }
-    >
-      {UNOPENED[reason]}
-    </PageMessage>
-  );
-}
-
 function GameReview({
   found,
+  initialPly,
   library,
   state,
   practice,
@@ -180,6 +154,7 @@ function GameReview({
   reportDownloader,
 }: {
   found: FoundGame;
+  initialPly: number;
   library: GameLibrary;
   state: GameReviewState;
   practice: PracticeRecords;
@@ -194,13 +169,15 @@ function GameReview({
   const { game, parsed } = found;
   const review = state.status === "complete" ? state.review : null;
   const { moveSounds, practiceInaccuracies } = usePreferences();
-  const [currentPly, setCurrentPly] = useState(0);
+  const [currentPly, setCurrentPly] = useState(
+    Math.min(initialPly, parsed.moves.length),
+  );
   const [bottomColor, setBottomColor] = useState<PlayerColor>(
     game.playerColor ?? "white",
   );
   const [fenCopy, setFenCopy] = useState<"copied" | "failed" | null>(null);
   const profiles = usePlayerProfiles(game, profileLoader);
-  const plyRef = useRef(0);
+  const plyRef = useRef(currentPly);
   const boardRef = useRef<HTMLElement>(null);
   const hintId = useId();
 
@@ -289,7 +266,7 @@ function GameReview({
     const color = boardSide === "bottom" ? bottomColor : OPPOSITE[bottomColor];
     return (
       <div
-        className={styles.boardPlayer}
+        className={styles.players}
         aria-label={boardSide === "top" ? "Top player" : "Bottom player"}
       >
         <PlayerIdentity
@@ -309,9 +286,9 @@ function GameReview({
 
   const players = `${game.white.name} vs ${game.black.name}`;
   return (
-    <main className={styles.page}>
-      <div className={styles.layout}>
-        <header className={styles.header}>
+    <main className={workspace.page}>
+      <div className={workspace.layout}>
+        <header className={workspace.header}>
           <div>
             <h1>{players}</h1>
             <p>
@@ -339,15 +316,12 @@ function GameReview({
         </header>
         <section
           ref={boardRef}
-          className={styles.boardPanel}
+          className={workspace.board}
           aria-label="Game board and navigation"
         >
-          <div className={styles.boardStack} data-board-stack>
+          <div className={workspace.stack} data-board-stack>
             {renderPlayer("top")}
-            <div
-              className={styles.boardFrame}
-              data-board-orientation={bottomColor}
-            >
+            <div data-board-orientation={bottomColor}>
               <Board
                 id="review-board"
                 fen={parsed.positions[currentPly]}
@@ -363,7 +337,7 @@ function GameReview({
             </div>
             {renderPlayer("bottom")}
           </div>
-          <div className={styles.navigation}>
+          <div className={`${workspace.navigation} ${styles.navigation}`}>
             <button
               type="button"
               className="button"
@@ -396,12 +370,15 @@ function GameReview({
               onClick={() => setBottomColor((color) => OPPOSITE[color])}
             >
               <span>
-                Flip<span className={styles.wideOnly}> board</span>
+                Flip<span className={workspace.wideOnly}> board</span>
               </span>
             </button>
           </div>
         </section>
-        <aside className={styles.panel} data-review-panel>
+        <aside
+          className={`${workspace.side} ${styles.panel}`}
+          data-review-panel
+        >
           <div className={styles.panelColumns}>
             <section
               className={styles.analysis}

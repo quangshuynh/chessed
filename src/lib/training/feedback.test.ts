@@ -8,7 +8,12 @@ import {
   uciLine,
 } from "@/test-support/review-fixtures";
 
-import { describeJudgement } from "./feedback";
+import {
+  describeHint,
+  describeJudgement,
+  describeSolution,
+  describeTask,
+} from "./feedback";
 import type { AttemptJudgement, JudgedLine } from "./judge-attempt";
 import { selectPracticePositions } from "./practice-positions";
 
@@ -217,5 +222,31 @@ describe("practice feedback", () => {
         }),
       }),
     ).toEqual(["success", "Checkmate", "a3 ends the game."]);
+  });
+});
+
+describe("words around an answer", () => {
+  it("sets the task without naming the move or its cost", () => {
+    expect(describeTask(position)).toEqual({
+      tone: "neutral",
+      headline: "Move 3, White to move",
+      detail: "The move played here was a mistake. Find a stronger one.",
+    });
+    expect(describeTask({ ...position, kind: "miss" }).detail).toBe(
+      "The move played here missed a chance. Find it.",
+    );
+  });
+
+  it("points at the piece, not at the move", () => {
+    expect(describeHint(position)).toBe("Try the bishop on f1.");
+  });
+
+  it("shows the solution next to what went wrong in the game", () => {
+    expect(describeSolution(position)).toEqual({
+      tone: "neutral",
+      headline: "Bc4 was the move",
+      detail:
+        "In the game, h4 was played. This move changes the position from slightly better for the player to slightly worse for the player.",
+    });
   });
 });

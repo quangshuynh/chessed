@@ -116,7 +116,7 @@ function isAccepted(
   return cost < TRAINING_POLICY.acceptedOutcomeCost;
 }
 
-function gameLine(move: ReviewMove): JudgedLine {
+export function gameLine(move: ReviewMove): JudgedLine {
   const { player, terminalOutcome } = move;
   const opponent = player === "white" ? "black" : "white";
   return {
@@ -144,7 +144,7 @@ function engineLine(candidate: EngineCandidate): JudgedLine {
   };
 }
 
-function bestLine(move: ReviewMove): JudgedLine {
+export function bestLine(move: ReviewMove): JudgedLine {
   const best = move.bestMoveUci ?? move.uci;
   return {
     moveUci: best,

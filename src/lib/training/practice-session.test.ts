@@ -113,7 +113,7 @@ describe("practice session", () => {
 
   it("sets a withdrawn mistake aside without judging the player", () => {
     const session = answer(fresh(), "disputed");
-    expect(session.results[0]).toEqual({ status: "not-counted", attempts: 0 });
+    expect(session.results[0]).toEqual({ status: "disputed", attempts: 0 });
     expect(run(session, { type: "next" }).index).toBe(1);
   });
 
@@ -199,7 +199,7 @@ describe("practice session", () => {
       assisted: 1,
       revealed: 0,
       skipped: 1,
-      notCounted: 0,
+      disputed: 0,
       unsolvedPlies: [5],
     });
     expect(run(session, { type: "next" })).toEqual(session);
@@ -210,11 +210,12 @@ describe("practice session", () => {
     expect(startPractice([]).step).toBe("finished");
   });
 
-  it("saves outcomes by game move, leaving out what did not count", () => {
+  it("saves outcomes by game move, including withdrawn mistakes", () => {
+    expect(sessionOutcomes(fresh())).toEqual({});
     let session = run(answer(fresh(), "disputed"), { type: "next" });
-    expect(sessionOutcomes(session)).toEqual({});
     session = run(session, { type: "reveal" });
     expect(sessionOutcomes(session)).toEqual({
+      3: { status: "disputed", attempts: 0 },
       5: { status: "revealed", attempts: 0 },
     });
   });

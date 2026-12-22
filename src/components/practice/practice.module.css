@@ -1,0 +1,263 @@
+/* While practising, nothing competes with the board: the words beside it sit
+   straight on the page. */
+.panel {
+  max-width: 40rem;
+  display: grid;
+  align-content: start;
+  gap: 1.5rem;
+}
+
+.progress p {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.feedback {
+  display: grid;
+  gap: 1rem;
+}
+.feedback h2 {
+  margin: 0;
+  font-size: 1.7rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.feedback p {
+  max-width: 60ch;
+  margin: 0.4rem 0 0;
+  font-size: 1.05rem;
+}
+.feedback [data-tone="success"] h2 {
+  color: var(--success);
+}
+.feedback [data-tone="partial"] h2 {
+  color: var(--caution);
+}
+.feedback [data-tone="miss"] h2 {
+  color: var(--danger);
+}
+/* Most answers are judged at once; mention the check only when it takes time. */
+.feedback[data-step="checking"] > * {
+  animation: appear 0.2s 0.35s both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.entry {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  gap: 0.5rem;
+}
+.entry input {
+  min-width: 0;
+}
+.entryError {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  width: max-content;
+  max-width: min(24rem, 100vw - 2 * var(--page-gutter));
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  color: var(--danger);
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control);
+  font-size: 0.92rem;
+}
+.place {
+  min-width: 0;
+  flex: 1 1 auto;
+  margin: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* The board's arrows, named. */
+.explorer {
+  --attempt-color: #4f8fb3;
+  --best-color: #5f9d6d;
+  --game-color: #c9583f;
+  display: grid;
+  gap: 0.9rem;
+}
+.explorer h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.explorer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.explorer li {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.lineName {
+  margin: 0 0 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+.lineName strong {
+  margin-left: auto;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.swatch {
+  width: 1.1rem;
+  height: 0.3rem;
+  background: var(--walnut);
+  border-radius: 0.15rem;
+}
+.explorer [data-line="attempt"] .swatch {
+  background: var(--attempt-color);
+}
+.explorer [data-line="best"] .swatch {
+  background: var(--best-color);
+}
+.explorer [data-line="game"] .swatch {
+  background: var(--game-color);
+}
+.lineMoves {
+  margin: 0 0 0 -0.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem;
+}
+.lineMoves button {
+  min-height: 1.9rem;
+  padding: 0.1rem 0.35rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0.3rem;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.lineMoves button:hover {
+  background: var(--surface-raised);
+}
+.lineMoves button[aria-current] {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  font-weight: 650;
+}
+.check {
+  min-height: 2rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+.check p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.help {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+/* Pages of practice without a board. */
+.page {
+  max-width: 44rem;
+  margin-inline: auto;
+  padding: 2.5rem var(--page-gutter) 4rem;
+  display: grid;
+  gap: 1.25rem;
+}
+.page h1 {
+  margin: 0;
+  font-size: clamp(1.7rem, 1.2rem + 2vw, 2.4rem);
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.page h1:focus {
+  outline: none;
+}
+.page p {
+  margin: 0;
+}
+.page .subtitle {
+  margin-top: -0.75rem;
+  color: var(--text-muted);
+}
+.results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.results li {
+  border-bottom: 1px solid var(--border);
+}
+.results a {
+  padding: 0.7rem 0.25rem;
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) minmax(5rem, 1fr) minmax(8rem, 2fr);
+  align-items: baseline;
+  gap: 0.75rem;
+  text-decoration: none;
+}
+.results a:hover {
+  background: var(--surface);
+}
+.results strong {
+  font-variant-numeric: tabular-nums;
+}
+.results span {
+  color: var(--text-muted);
+}
+.results [data-result="solved"] span:last-child,
+.results [data-result="assisted"] span:last-child {
+  color: var(--success);
+}
+
+/* This panel scrolls by itself, which would cut focus rings off at its edge. */
+@media (min-width: 61.25rem) and (min-height: 32rem) {
+  .panel {
+    margin-left: -0.5rem;
+    padding: 0 0.5rem 0.5rem;
+  }
+}
+/* One column: the verdict belongs directly under the board. */
+@media (max-width: 61.24rem) {
+  .panel {
+    gap: 1.25rem;
+  }
+  .progress {
+    order: 1;
+  }
+  .explorer {
+    order: 2;
+  }
+}
+@media (max-width: 30rem) {
+  .feedback h2 {
+    font-size: 1.35rem;
+  }
+  .feedback p {
+    font-size: 1rem;
+  }
+}

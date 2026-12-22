@@ -1,17 +1,26 @@
 import { applyUci } from "@/lib/chess/board-moves";
+import { pieceNameAt } from "@/lib/chess/describe-position";
 import { uciMoveToSan } from "@/lib/chess/notation";
 import type { TerminalReason } from "@/lib/review/interfaces";
+import { explainMove } from "@/lib/review/move-explanation";
 import { toPlayerRelativeEvaluation } from "@/lib/review/move-quality";
 
 import type { AttemptJudgement, JudgedLine } from "./judge-attempt";
 import { TRAINING_POLICY } from "./policy";
-import type { PracticePosition } from "./practice-positions";
+import type { PracticeKind, PracticePosition } from "./practice-positions";
 
 export interface PracticeFeedback {
   tone: "success" | "partial" | "miss" | "neutral";
   headline: string;
   detail: string;
 }
+
+const TASKS: Record<PracticeKind, string> = {
+  blunder: "The move played here was a blunder. Find a stronger one.",
+  mistake: "The move played here was a mistake. Find a stronger one.",
+  inaccuracy: "The move played here was an inaccuracy. Find a stronger one.",
+  miss: "The move played here missed a chance. Find it.",
+};
 
 const DRAWS: Record<Exclude<TerminalReason, "checkmate">, string> = {
   stalemate: "is stalemate",
@@ -20,6 +29,37 @@ const DRAWS: Record<Exclude<TerminalReason, "checkmate">, string> = {
   "fifty-move-rule": "completes the fifty-move rule",
   draw: "ends the game in a draw",
 };
+
+/** What to do in a position, without a word about the moves involved. */
+export function describeTask({
+  kind,
+  move,
+}: PracticePosition): PracticeFeedback {
+  const side = move.player === "white" ? "White" : "Black";
+  return {
+    tone: "neutral",
+    headline: `Move ${move.moveNumber}, ${side} to move`,
+    detail: TASKS[kind],
+  };
+}
+
+/** Names the piece to move and leaves the move itself to the player. */
+export function describeHint({ move }: PracticePosition): string | null {
+  const square = move.bestMoveUci?.slice(0, 2);
+  const piece = square && pieceNameAt(move.fenBefore, square);
+  return piece ? `Try the ${piece} on ${square}.` : null;
+}
+
+/** The engine's move, and what the review says about the one played. */
+export function describeSolution({ move }: PracticePosition): PracticeFeedback {
+  const best =
+    move.bestMoveUci && uciMoveToSan(move.fenBefore, move.bestMoveUci);
+  return {
+    tone: "neutral",
+    headline: `${best} was the move`,
+    detail: `In the game, ${move.san} was played. ${explainMove(move).summary}`,
+  };
+}
 
 /** Why an answer fell short. Must not give the solution away. */
 function shortcoming(

@@ -194,6 +194,20 @@ describe("practice engine", () => {
     expect(analyzePosition).toHaveBeenCalledTimes(1);
   });
 
+  it("survives a browser that cannot create an engine at all", async () => {
+    const engine = createPracticeEngine({
+      analyzerFactory: () => {
+        throw new Error("Workers are blocked here.");
+      },
+    });
+    expect(() => engine.prepare(fen)).not.toThrow();
+    await expect(engine.judge(answer("a3"))).resolves.toMatchObject({
+      verdict: "inconclusive",
+      basis: "review",
+    });
+    await expect(engine.evaluate(fen)).rejects.toThrow("Workers are blocked");
+  });
+
   it("releases the engine and refuses work afterwards", async () => {
     const { engine, dispose, analyzerFactory } = setUp(CLOSE);
     await engine.judge(answer("a3"));

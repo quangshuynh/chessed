@@ -1,4 +1,4 @@
-import { Chess, SQUARES, type PieceSymbol } from "chess.js";
+import { Chess, SQUARES, type PieceSymbol, type Square } from "chess.js";
 
 const PIECES: readonly [PieceSymbol, string][] = [
   ["k", "king"],
@@ -35,6 +35,11 @@ export function describePosition(fen: string): string {
     }).join(", ");
   const turn = chess.turn() === "w" ? "White" : "Black";
   return `White: ${side("w")}. Black: ${side("b")}. ${turn} to move.`;
+}
+
+export function pieceNameAt(fen: string, square: string): string | null {
+  const piece = load(fen)?.get(square as Square);
+  return PIECES.find(([type]) => type === piece?.type)?.[1] ?? null;
 }
 
 /** Every square with what stands on it, such as "e4, white pawn". */

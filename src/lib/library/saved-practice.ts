@@ -1,6 +1,7 @@
 import type { PlayerColor } from "@/lib/review/move-quality";
 import { TRAINING_METHODOLOGY_VERSION } from "@/lib/training/policy";
 import {
+  mergeOutcomes,
   PRACTICE_STATUSES,
   type PracticeOutcome,
 } from "@/lib/training/practice-outcome";
@@ -35,7 +36,7 @@ export function mergePractice(input: {
     gameId: input.gameId,
     side: input.side,
     methodology: TRAINING_METHODOLOGY_VERSION,
-    outcomes: { ...input.saved?.outcomes, ...input.outcomes },
+    outcomes: mergeOutcomes(input.saved?.outcomes ?? {}, input.outcomes),
     practicedAt: input.now,
   };
 }

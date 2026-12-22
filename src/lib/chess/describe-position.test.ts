@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { describePosition, describeSquares } from "./describe-position";
+import {
+  describePosition,
+  describeSquares,
+  pieceNameAt,
+} from "./describe-position";
 
 describe("a position in words", () => {
   it("lists both sides from the king down", () => {
@@ -17,6 +21,13 @@ describe("a position in words", () => {
 
   it("stays silent about a position it cannot read", () => {
     expect(describePosition("nonsense")).toBe("");
+  });
+
+  it("names the piece on one square", () => {
+    const fen = "4k3/8/8/8/8/8/8/4K2R w K - 0 1";
+    expect(pieceNameAt(fen, "h1")).toBe("rook");
+    expect(pieceNameAt(fen, "a1")).toBeNull();
+    expect(pieceNameAt("nonsense", "h1")).toBeNull();
   });
 
   it("describes every square", () => {

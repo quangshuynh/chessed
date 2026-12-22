@@ -176,14 +176,34 @@ describe("review summary for the library", () => {
       analysisKey: record.key,
       completedAt: COMPLETED,
       evidenceBytes: record.evidence.length,
-      white: { blunders: 0, mistakes: 0, misses: 0, practicePlies: [] },
-      black: { blunders: 1, mistakes: 0, misses: 0, practicePlies: [6] },
+      white: { blunders: 0, mistakes: 0, misses: 0 },
+      black: { blunders: 1, mistakes: 0, misses: 0 },
     });
+    expect(summary.white.practicePlies.mistakes).toEqual([]);
+    expect(summary.black.practicePlies.mistakes).toEqual([6]);
     expect(summary.evaluationTrace).toEqual(
       toEvaluationTrace(buildEvaluationGraph(review)),
     );
     expect(summary.evaluationTrace).toHaveLength(review.moves.length + 1);
     expect(summary.white.accuracy).toBe(review.accuracy.white.value);
     expect(summary.black.accuracy).toBe(review.accuracy.black.value);
+  });
+
+  it("lists inaccuracies apart, for players who want to practice those too", () => {
+    const inaccurate = scriptedReview("1. e4 e5 2. a3", [
+      cp(30),
+      cp(30),
+      [[cp(60), "Nf3 Nc6"]],
+      cp(10),
+    ]);
+    const { white } = summarizeReview({
+      review: inaccurate.review,
+      analysis: encode(),
+    });
+    expect(white.inaccuracies).toBe(1);
+    expect(white.practicePlies).toEqual({
+      mistakes: [],
+      withInaccuracies: [3],
+    });
   });
 });

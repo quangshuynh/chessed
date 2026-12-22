@@ -41,13 +41,13 @@ function entry(input: {
     game: parsePgnToReviewGame(pgn),
     now: NOW,
   });
-  const player = (accuracy: number, practicePlies: number[]) => ({
+  const player = (accuracy: number, mistakes: number[]) => ({
     accuracy,
     inaccuracies: 0,
     mistakes: 0,
     blunders: 0,
     misses: 0,
-    practicePlies,
+    practicePlies: { mistakes, withInaccuracies: [...mistakes, 9] },
   });
   const game: SavedGame = {
     ...base,
@@ -306,6 +306,39 @@ describe("library status", () => {
       solved: 0,
       remaining: 0,
     });
+  });
+
+  it("drops a mistake that a deeper check has withdrawn", () => {
+    const practiced = entry({
+      white: "Alice",
+      black: "Bob",
+      reviewed: [80, [3, 7], 90, []],
+      solved: { 3: "disputed", 7: "solved" },
+    });
+    expect(practiceProgress(practiced, "white")).toEqual({
+      total: 1,
+      solved: 1,
+      remaining: 0,
+    });
+  });
+
+  it("counts inaccuracies only for players who practice them", () => {
+    const practiced = entry({
+      white: "Alice",
+      black: "Bob",
+      reviewed: [80, [3], 90, []],
+      solved: { 3: "solved" },
+    });
+    const query = { ...DEFAULT_LIBRARY_QUERY, review: "practice" as const };
+    expect(practiceProgress(practiced, "white")?.remaining).toBe(0);
+    expect(filterLibrary([practiced], query)).toEqual([]);
+    const everything = { includeInaccuracies: true };
+    expect(practiceProgress(practiced, "white", everything)).toEqual({
+      total: 2,
+      solved: 1,
+      remaining: 1,
+    });
+    expect(filterLibrary([practiced], query, everything)).toEqual([practiced]);
   });
 
   it("does not count practice from numbers it no longer trusts", () => {
