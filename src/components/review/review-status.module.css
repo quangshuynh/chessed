@@ -55,6 +55,7 @@
   background: var(--ebony);
   border: 0;
   border-radius: 0.2rem;
+  forced-color-adjust: none;
 }
 .progress progress::-webkit-progress-bar {
   background: var(--ebony);

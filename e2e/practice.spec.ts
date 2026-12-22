@@ -163,8 +163,10 @@ test("practice needs neither a pointer nor sight of the board", async ({
   await expect(entry).toBeFocused();
   await page.keyboard.type("Rxh1");
   await page.keyboard.press("Enter");
-  await expect(page.getByText(/is not a legal move here/)).toBeVisible();
+  const refusal = page.getByRole("alert").getByText(/is not a legal move here/);
+  await expect(refusal).toBeInViewport({ ratio: 1 });
   await entry.fill("");
+  await expect(refusal).toHaveCount(0);
   await page.keyboard.type("Rdf8");
   await page.keyboard.press("Enter");
   await expect(status(page)).toContainText("Best move");
@@ -207,6 +209,17 @@ test("promotion: the piece decides, after a study by Saavedra", async ({
   await chooser.getByRole("button", { name: "Rook" }).click();
   await expect(status(page)).toContainText("Best move");
   await expect(square(page, "c8")).toHaveAccessibleName("c8, white rook");
+
+  // The arrow keys step along the line, but not from within the choice.
+  await page.keyboard.press("ArrowLeft");
+  await expect(square(page, "c7")).toHaveAccessibleName("c7, white pawn");
+  await dragPiece(page, "c7", "c8");
+  await expect(chooser.getByRole("button", { name: "Queen" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(chooser.getByRole("button", { name: "Knight" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(square(page, "c8")).toHaveAccessibleName("c8, white knight");
+  await expect(page.locator(":focus")).toHaveRole("gridcell");
 });
 
 test("en passant is an answer, with Black to move at move 40", async ({

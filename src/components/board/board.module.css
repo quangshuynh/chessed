@@ -3,6 +3,8 @@
   width: 100%;
   aspect-ratio: 1;
   user-select: none;
+  /* The colors are the content here, so high contrast modes leave them be. */
+  forced-color-adjust: none;
 }
 /*
  * The board library blocks touch gestures on every piece. Only pieces that can

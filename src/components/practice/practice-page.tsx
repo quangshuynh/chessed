@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 
 import { gameFacts } from "@/components/game-text";
 import {
@@ -16,6 +16,7 @@ import {
   type PracticeRecords,
 } from "@/components/review/use-game-review";
 import { UnopenedGame } from "@/components/unopened-game";
+import { useFocusHandover } from "@/components/use-focus-handover";
 import { reviewGame } from "@/lib/analysis/review-game";
 import { createStockfishAnalyzer } from "@/lib/analysis/stockfish";
 import { getGameLibrary } from "@/lib/library/browser-library";
@@ -90,6 +91,13 @@ export function PracticePage({
     reviewRunner,
   });
 
+  const messageRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLHeadingElement>(null);
+  // Every step of an analysis takes the button away that led there.
+  const handover = useFocusHandover(
+    () => messageRef.current ?? questionRef.current,
+  );
+
   if (!library || !opened) return <PageWait>Opening the game…</PageWait>;
   if (opened.status !== "found") return <UnopenedGame reason={opened.status} />;
   const { game } = opened;
@@ -99,7 +107,7 @@ export function PracticePage({
   }
   if (state.status !== "complete") {
     return (
-      <main className={styles.page}>
+      <main className={styles.page} {...handover}>
         <h1>{names}</h1>
         <p className={styles.subtitle}>
           Practice uses the positions of a finished review, so this game needs
@@ -109,6 +117,7 @@ export function PracticePage({
           found={opened}
           state={state}
           offer={null}
+          messageRef={messageRef}
           onAnalyze={() => void start()}
           onCancel={cancel}
         />
@@ -141,6 +150,7 @@ export function PracticePage({
   ) : (
     <SideChoice
       heading="Whose mistakes do you want to practice?"
+      headingRef={questionRef}
       game={game}
       review={state.review}
       practice={practice}
@@ -152,6 +162,7 @@ export function PracticePage({
 /** A page without a session, and the ways to get one. */
 function SideChoice({
   heading,
+  headingRef,
   game,
   review,
   practice,
@@ -159,6 +170,7 @@ function SideChoice({
   onIncludeInaccuracies,
 }: {
   heading: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   game: SavedGame;
   review: WholeGameReview;
   practice: PracticeRecords;
@@ -175,7 +187,9 @@ function SideChoice({
   const nothing = offers.every(({ progress }) => progress.total === 0);
   return (
     <main className={styles.page}>
-      <h1>{heading}</h1>
+      <h1 ref={headingRef} tabIndex={-1}>
+        {heading}
+      </h1>
       <p className={styles.subtitle}>
         {game.white.name} vs {game.black.name}. {gameFacts(game)}.
       </p>

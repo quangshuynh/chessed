@@ -71,6 +71,12 @@
 .mark[data-decisive] {
   background: var(--maple);
 }
+@media (forced-colors: active) {
+  .mark[data-decisive] {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
 .swing {
   color: var(--maple);
   font-variant-numeric: tabular-nums;

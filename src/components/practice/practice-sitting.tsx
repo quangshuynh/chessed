@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,11 +16,11 @@ import {
   FlipButton,
   StepControls,
 } from "@/components/board/board-controls";
-import { focusBoard } from "@/components/board/board-keys";
+import { boardEntry } from "@/components/board/board-keys";
 import { MatchBoard } from "@/components/board/match-board";
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
-import { reviewNavigationStep } from "@/components/review/keyboard-navigation";
 import { useOverdue } from "@/components/use-overdue";
+import { useStepKeys } from "@/components/use-step-keys";
 import workspace from "@/components/workspace.module.css";
 import { applyUci, type BoardMove } from "@/lib/chess/board-moves";
 import { getMoveSound } from "@/lib/chess/move-sound";
@@ -166,6 +167,14 @@ export function PracticeSitting({
   const boardRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const refusalId = useId();
+  /** The last text that was no move, and the position it was meant for. */
+  const [refusal, setRefusal] = useState<{
+    index: number;
+    text: string;
+  } | null>(null);
+  const refused =
+    refusal && refusal.index === session.index && !done ? refusal.text : null;
 
   const play = useCallback(
     (shown: BoardMove | undefined | null) => {
@@ -202,16 +211,8 @@ export function PracticeSitting({
     [exploration, opened, play],
   );
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const step = reviewNavigationStep(event);
-      if (step === null || !exploration) return;
-      event.preventDefault();
-      explore((state) => stepAlong(state, step));
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [exploration, explore]);
+  const step = (offset: -1 | 1) => explore((state) => stepAlong(state, offset));
+  useStepKeys(exploration && step);
 
   useMoveFocus({
     session,
@@ -222,6 +223,7 @@ export function PracticeSitting({
   });
 
   function answer(attempt: BoardMove) {
+    setRefusal(null);
     play(attempt);
     dispatch({ type: "attempt", uci: attempt.uci });
   }
@@ -300,15 +302,19 @@ export function PracticeSitting({
                 }
                 atStart={exploration.index === 0}
                 atEnd={exploration.index >= steps.length}
-                onStep={(offset) =>
-                  explore((state) => stepAlong(state, offset))
-                }
+                onStep={step}
               />
             ) : (
               <MoveEntry
+                key={session.index}
                 fen={move.fenBefore}
-                disabled={session.step === "checking"}
                 inputRef={inputRef}
+                problemId={refused === null ? undefined : refusalId}
+                onRefuse={(text) =>
+                  setRefusal(
+                    text === null ? null : { index: session.index, text },
+                  )
+                }
                 onMove={answer}
               />
             )}
@@ -327,6 +333,17 @@ export function PracticeSitting({
             </p>
           </div>
           <div className={styles.feedback}>
+            {refused !== null && (
+              <p
+                id={refusalId}
+                className="notice"
+                data-tone="error"
+                role="alert"
+              >
+                “{refused}” is not a legal move here, or it fits more than one.
+                Write it like Nf3, Nbd7, e8=Q, or g1f3.
+              </p>
+            )}
             <div role="status" data-tone={feedback.tone}>
               <h2>{feedback.headline}</h2>
               <p>{feedback.detail}</p>
@@ -369,7 +386,7 @@ export function PracticeSitting({
                       type="button"
                       className="button"
                       onClick={() => dispatch({ type: "hint" })}
-                      disabled={session.hinted}
+                      aria-disabled={session.hinted}
                     >
                       Hint
                     </button>
@@ -430,13 +447,13 @@ function useMoveFocus({
   inputRef: RefObject<HTMLInputElement | null>;
   boardRef: RefObject<HTMLElement | null>;
 }) {
-  const { index, step } = session;
+  const { attemptUci, index, step } = session;
   const seenRef = useRef<string | null>(takeFocus ? "elsewhere" : null);
   const typedRef = useRef(false);
 
   useEffect(() => {
     const seen = seenRef.current;
-    const now = `${index}:${step}`;
+    const now = `${index}:${step}:${step === "checking" && attemptUci}`;
     seenRef.current = now;
     if (seen === null || seen === now) return;
     if (step === "checking") {
@@ -446,7 +463,7 @@ function useMoveFocus({
       primaryRef.current?.focus();
     } else if (step === "attempting") {
       if (typedRef.current) inputRef.current?.focus();
-      else focusBoard(boardRef.current);
+      else boardEntry(boardRef.current)?.focus();
     }
-  }, [boardRef, index, inputRef, primaryRef, step]);
+  }, [attemptUci, boardRef, index, inputRef, primaryRef, step]);
 }

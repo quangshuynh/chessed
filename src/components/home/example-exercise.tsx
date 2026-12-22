@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { boardEntry } from "@/components/board/board-keys";
 import { MatchBoard } from "@/components/board/match-board";
+import { useFocusHandover } from "@/components/use-focus-handover";
 import workspace from "@/components/workspace.module.css";
 import type { BoardMove } from "@/lib/chess/board-moves";
 import { playLine } from "@/lib/chess/line";
@@ -37,6 +39,11 @@ export function ExampleExercise() {
   const last = line.at(played - 1);
   const solved = played === solution.length;
   const blackToMove = played % 2 === 1 && !solved;
+  const boardRef = useRef<HTMLElement>(null);
+  const againRef = useRef<HTMLButtonElement>(null);
+  const handover = useFocusHandover(
+    () => againRef.current ?? boardEntry(boardRef.current),
+  );
 
   useEffect(() => {
     if (!blackToMove) return;
@@ -58,7 +65,12 @@ export function ExampleExercise() {
 
   return (
     <>
-      <section className={workspace.board} aria-label="Example position">
+      <section
+        ref={boardRef}
+        className={workspace.board}
+        aria-label="Example position"
+        {...handover}
+      >
         <MatchBoard
           id="example-board"
           game={{ white, black }}
@@ -68,13 +80,18 @@ export function ExampleExercise() {
           onMove={blackToMove || solved ? undefined : play}
         />
       </section>
-      <section className={`${workspace.side} ${styles.example}`}>
+      <section className={`${workspace.side} ${styles.example}`} {...handover}>
         <div role="status">
           <h2>{solved ? "Checkmate" : "Find the checkmate in two"}</h2>
           <p>{describe(played, miss)}</p>
         </div>
         {solved && (
-          <button type="button" className="button" onClick={() => setPlayed(0)}>
+          <button
+            ref={againRef}
+            type="button"
+            className="button"
+            onClick={() => setPlayed(0)}
+          >
             Play it again
           </button>
         )}

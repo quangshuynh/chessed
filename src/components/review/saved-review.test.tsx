@@ -126,7 +126,9 @@ describe("a review that survives the page", () => {
     const id = await importGame(library);
     const first = open(library, id);
     fireEvent.click(await button("Analyze Game"));
-    expect(await screen.findByText("Saved on this device.")).toBeTruthy();
+    expect(
+      await screen.findByText("Review finished. Saved on this device."),
+    ).toBeTruthy();
     first.unmount();
 
     const analyzerFactory = vi.fn(analyzer);
@@ -232,7 +234,7 @@ describe("a review that survives the page", () => {
     fireEvent.click(await button("Analyze Game"));
     expect(
       await screen.findByText(
-        "The engine failed while double-checking a move, so this review is not saved. Analyze the game again for a complete one.",
+        "Review finished. The engine failed while double-checking a move, so this review is not saved. Analyze the game again for a complete one.",
       ),
     ).toBeTruthy();
     expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
@@ -394,7 +396,7 @@ describe("a review that survives the page", () => {
     const library = createLibrary();
     open(library, "an-old-session-id", { session: payload });
     fireEvent.click(await button("Analyze Game"));
-    await screen.findByText("Saved on this device.");
+    await screen.findByText("Review finished. Saved on this device.");
     const { entries } = await library.listGames();
     expect(entries).toHaveLength(1);
     expect(entries[0].game.review?.black.blunders).toBe(1);

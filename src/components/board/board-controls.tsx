@@ -29,7 +29,8 @@ function StepButton({
       type="button"
       className={`button ${styles.step}`}
       onClick={onClick}
-      disabled={disabled}
+      // Still focusable, so a keyboard user keeps their place at either end.
+      aria-disabled={disabled}
       aria-keyshortcuts={shortcut}
       aria-describedby={describedBy}
     >

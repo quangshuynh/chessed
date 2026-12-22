@@ -156,6 +156,35 @@ describe("a board that takes moves", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onMove).not.toHaveBeenCalled();
   });
+
+  it("keeps the keyboard within the pieces to promote to", () => {
+    renderBoard({ fen: PROMOTION });
+    act(() => cell(/^a7,/).focus());
+    fireEvent.click(document.activeElement!);
+    press("ArrowUp");
+    fireEvent.click(document.activeElement!);
+    const focused = () => document.activeElement!.getAttribute("aria-label");
+    expect(focused()).toBe("Queen");
+
+    const onPage = vi.fn((event: Event) => event.defaultPrevented);
+    window.addEventListener("keydown", onPage);
+    const names: (string | null)[] = [];
+    for (const key of ["ArrowDown", "Tab", "ArrowRight", "Tab", "ArrowUp"]) {
+      press(key);
+      names.push(focused());
+    }
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    window.removeEventListener("keydown", onPage);
+    expect(names).toEqual(["Knight", "Rook", "Bishop", "Queen", "Bishop"]);
+    expect(focused()).toBe("Rook");
+    // Neither the browser nor the page may act on these keys as well.
+    expect(onPage.mock.results.map(({ value }) => value as boolean)).toEqual(
+      Array(6).fill(true),
+    );
+
+    press("Escape");
+    expect(document.activeElement).toBe(cell(/^a8,/));
+  });
 });
 
 describe("a board played with the keyboard", () => {
@@ -177,6 +206,20 @@ describe("a board played with the keyboard", () => {
     expect(document.activeElement).toBe(cell(/^e4,/));
     fireEvent.click(document.activeElement!);
     expect(onMove.mock.calls[0][0].uci).toBe("e2e4");
+  });
+
+  it("remembers its square while it takes no moves", () => {
+    const onMove = vi.fn();
+    const board = (props: Partial<BoardProps>) => (
+      <Board id="test-board" fen={START} orientation="white" {...props} />
+    );
+    const { rerender } = render(board({ onMove }));
+    act(() => cell(/^e2,/).focus());
+    rerender(board({}));
+    expect(screen.queryByRole("grid")).toBeNull();
+    rerender(board({ onMove }));
+    expect(cell(/^e2,/).tabIndex).toBe(0);
+    expect(document.activeElement).toBe(cell(/^e2,/));
   });
 
   it("moves the way the board is turned", () => {

@@ -1,6 +1,8 @@
 .list {
   min-height: 0;
   overflow: auto;
+  /* Focus must not end up under the column names. */
+  scroll-padding-top: 1.6rem;
   scrollbar-color: #57575b transparent;
   scrollbar-gutter: stable;
   scrollbar-width: thin;

@@ -117,6 +117,14 @@ textarea {
   outline-offset: 2px;
 }
 
+/* A background says where the reader is, until high contrast replaces it. */
+@media (forced-colors: active) {
+  [aria-current]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 ::selection {
   color: var(--accent-contrast);
   background: var(--accent);
@@ -155,11 +163,11 @@ textarea {
     background-color 120ms ease,
     border-color 120ms ease;
 }
-.button:hover:not(:disabled) {
+.button:hover:not([aria-disabled="true"]) {
   background: var(--surface-hover);
   border-color: var(--border-hover);
 }
-.button:disabled {
+.button[aria-disabled="true"] {
   color: #85857f;
   background: transparent;
   border-color: var(--border);
@@ -171,7 +179,7 @@ textarea {
   border-color: var(--accent);
   font-weight: 700;
 }
-.button-primary:hover:not(:disabled) {
+.button-primary:hover:not([aria-disabled="true"]) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
@@ -180,7 +188,7 @@ textarea {
   background: transparent;
   border-color: transparent;
 }
-.button-quiet:hover:not(:disabled) {
+.button-quiet:hover:not([aria-disabled="true"]) {
   color: var(--text);
   background: var(--surface-hover);
   border-color: transparent;

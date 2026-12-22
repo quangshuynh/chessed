@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Chessboard } from "react-chessboard";
 
+import { useFocusHandover } from "@/components/use-focus-handover";
 import { usePrefersReducedMotion } from "@/components/use-reduced-motion";
 import {
   legalMovesBySquare,
@@ -18,7 +19,7 @@ import {
 import { describePosition } from "@/lib/chess/describe-position";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
-import { BoardKeys } from "./board-keys";
+import { boardEntry, BoardKeys } from "./board-keys";
 import styles from "./board.module.css";
 import { PromotionChooser } from "./promotion-chooser";
 
@@ -101,7 +102,10 @@ export function Board({
   highlight,
   onMove,
 }: BoardProps) {
+  const boardRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  // From the promotion choice, or once the board takes moves again.
+  const handover = useFocusHandover(() => boardEntry(boardRef.current));
   const reducedMotion = usePrefersReducedMotion();
   const interactive = onMove !== undefined;
   const moves = useMemo(
@@ -165,9 +169,11 @@ export function Board({
 
   return (
     <div
+      ref={boardRef}
       className={styles.board}
       data-interactive={interactive || undefined}
       data-turn={status?.turn}
+      {...handover}
     >
       <div ref={surfaceRef} aria-hidden="true">
         <Chessboard
@@ -209,16 +215,16 @@ export function Board({
           }}
         />
       </div>
-      {interactive ? (
-        <BoardKeys
-          fen={fen}
-          orientation={orientation}
-          selected={selected}
-          targets={targets}
-          onActivate={activate}
-          onCancel={() => select(null)}
-        />
-      ) : (
+      <BoardKeys
+        playable={interactive}
+        fen={fen}
+        orientation={orientation}
+        selected={selected}
+        targets={targets}
+        onActivate={activate}
+        onCancel={() => select(null)}
+      />
+      {!interactive && (
         <p className="visually-hidden">{describePosition(fen)}</p>
       )}
       {pendingPromotion && (

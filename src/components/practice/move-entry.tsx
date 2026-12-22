@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type Ref } from "react";
+import { useState, type FormEvent, type Ref } from "react";
 
 import { parseMoveText, type BoardMove } from "@/lib/chess/board-moves";
 
@@ -7,31 +7,31 @@ import styles from "./practice.module.css";
 /** Playing by typing, for anyone who would rather not use the board. */
 export function MoveEntry({
   fen,
-  disabled,
   inputRef,
+  problemId,
+  onRefuse,
   onMove,
 }: {
   fen: string;
-  disabled: boolean;
   inputRef: Ref<HTMLInputElement>;
+  /** Where the page explains why the last text was refused, while it does. */
+  problemId: string | undefined;
+  /** A text that is no move here, or null once it has been changed. */
+  onRefuse: (text: string | null) => void;
   onMove: (move: BoardMove) => void;
 }) {
-  const errorId = useId();
   const [text, setText] = useState("");
-  const [rejected, setRejected] = useState<{ fen: string; text: string }>();
-  const problem = rejected?.fen === fen ? rejected.text : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const typed = text.trim();
-    if (!typed || disabled) return;
+    if (!typed) return;
     const move = parseMoveText(fen, typed);
     if (!move) {
-      setRejected({ fen, text: typed });
+      onRefuse(typed);
       return;
     }
     setText("");
-    setRejected(undefined);
     onMove(move);
   }
 
@@ -42,26 +42,23 @@ export function MoveEntry({
         className="field"
         type="text"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          onRefuse(null);
+        }}
         placeholder="Type a move, like Nf3"
         aria-label="Your move"
-        aria-invalid={problem !== null}
-        aria-describedby={problem === null ? undefined : errorId}
+        aria-invalid={problemId !== undefined}
+        aria-describedby={problemId}
         autoComplete="off"
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
         enterKeyHint="go"
       />
-      <button type="submit" className="button" disabled={disabled}>
+      <button type="submit" className="button">
         Play
       </button>
-      {problem !== null && (
-        <p id={errorId} className={styles.entryError} role="alert">
-          “{problem}” is not a legal move here, or it fits more than one piece.
-          Write it like Nf3, Nbd7, or g1f3.
-        </p>
-      )}
     </form>
   );
 }

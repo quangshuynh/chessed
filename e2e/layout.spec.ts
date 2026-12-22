@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { dragPiece, pageErrors } from "./helpers";
+import { dragPiece, importPgn, LONG_PGN, pageErrors } from "./helpers";
 
 const GAME = "Alice vs Bob";
 /** Desktops, tablets, phones held both ways, and 200 percent zoom. */
@@ -261,5 +261,32 @@ test.describe("on a phone", () => {
     await dragPiece(page, "d8", "f8");
     await expect(status).toContainText("Best move");
     expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test("the board stays in sight all the way through a long game", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await importPgn(page, LONG_PGN);
+    const selected = page
+      .getByRole("grid", { name: "Move history" })
+      .locator("[aria-current]");
+    const visit = async (button: "Next" | "Previous", ply: number) => {
+      await page.getByRole("button", { name: button }).tap();
+      await expect(selected).toHaveAttribute("data-ply", String(ply));
+      const covered = await selected.evaluate((move) => {
+        const list = move.closest('[role="grid"]')!;
+        const names = list.firstElementChild!.getBoundingClientRect();
+        const { bottom, top } = move.getBoundingClientRect();
+        return (
+          top < names.bottom - 1 ||
+          bottom > list.getBoundingClientRect().bottom + 1
+        );
+      });
+      expect(covered, `ply ${ply} in the list`).toBe(false);
+      expect(await page.evaluate(() => scrollY), `ply ${ply}`).toBe(0);
+    };
+    for (let ply = 1; ply <= 30; ply += 1) await visit("Next", ply);
+    for (let ply = 29; ply >= 1; ply -= 1) await visit("Previous", ply);
   });
 });

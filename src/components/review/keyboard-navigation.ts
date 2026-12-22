@@ -27,11 +27,17 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function reviewNavigationStep(
   event: Pick<
     KeyboardEvent,
-    "key" | "altKey" | "ctrlKey" | "metaKey" | "defaultPrevented" | "target"
+    | "key"
+    | "altKey"
+    | "ctrlKey"
+    | "metaKey"
+    | "shiftKey"
+    | "defaultPrevented"
+    | "target"
   >,
 ): -1 | 1 | null {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
-    return null;
+  if (event.defaultPrevented || event.shiftKey) return null;
+  if (event.altKey || event.ctrlKey || event.metaKey) return null;
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return null;
   if (isEditableTarget(event.target)) return null;
   return event.key === "ArrowLeft" ? -1 : 1;

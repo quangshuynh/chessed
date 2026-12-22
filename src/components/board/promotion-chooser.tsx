@@ -1,4 +1,9 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 import { defaultPieces } from "react-chessboard";
 
 import type { BoardMove, PromotionPiece } from "@/lib/chess/board-moves";
@@ -13,6 +18,9 @@ const CHOICES: readonly [PromotionPiece, string][] = [
   ["b", "Bishop"],
 ];
 
+const FORWARD = ["ArrowDown", "ArrowRight"];
+const BACKWARD = ["ArrowUp", "ArrowLeft"];
+
 /** Offers the promotion pieces on the squares next to the promoting pawn. */
 export function PromotionChooser({
   options,
@@ -25,16 +33,34 @@ export function PromotionChooser({
   onChoose: (move: BoardMove) => void;
   onCancel: () => void;
 }) {
-  const firstRef = useRef<HTMLButtonElement>(null);
+  const chooserRef = useRef<HTMLDivElement>(null);
   const { to } = options[0];
   const color = to[1] === "8" ? "white" : "black";
   const file = "abcdefgh".indexOf(to[0]);
 
-  useEffect(() => firstRef.current?.focus(), []);
+  useEffect(() => chooserRef.current?.querySelector("button")?.focus(), []);
+
+  /** Nothing else can be reached from here until the piece is chosen. */
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    const { altKey, ctrlKey, key, metaKey, shiftKey } = event;
+    if (altKey || ctrlKey || metaKey) return;
+    const back = BACKWARD.includes(key) || (key === "Tab" && shiftKey);
+    if (key === "Escape") {
+      onCancel();
+    } else if (back || key === "Tab" || FORWARD.includes(key)) {
+      const pieces = [...event.currentTarget.querySelectorAll("button")];
+      const index = pieces.findIndex((piece) => piece === event.target);
+      pieces.at((index + (back ? -1 : 1)) % pieces.length)?.focus();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  }
 
   return (
     <div className={styles.promotionScrim} onClick={onCancel}>
       <div
+        ref={chooserRef}
         className={styles.promotion}
         role="dialog"
         aria-modal="true"
@@ -46,14 +72,9 @@ export function PromotionChooser({
           } as CSSProperties
         }
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-          onCancel();
-        }}
+        onKeyDown={handleKeyDown}
       >
-        {CHOICES.map(([piece, name], index) => {
+        {CHOICES.map(([piece, name]) => {
           const move = options.find(({ promotion }) => promotion === piece);
           const Piece =
             defaultPieces[
@@ -63,7 +84,6 @@ export function PromotionChooser({
             move && (
               <button
                 key={piece}
-                ref={index === 0 ? firstRef : undefined}
                 type="button"
                 aria-label={name}
                 title={name}

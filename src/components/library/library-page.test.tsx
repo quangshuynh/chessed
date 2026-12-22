@@ -367,6 +367,83 @@ describe("library page", () => {
     ).toBeTruthy();
   });
 
+  it("brings back several removed games, the last one first", async () => {
+    const library = createLibrary();
+    for (const white of ["Alice", "Carol", "Dave"]) {
+      await add(library, { white });
+    }
+    await open(library);
+    await press("Remove Carol vs Bob");
+    await press("Remove Alice vs Bob");
+    const undo = () => screen.getByRole("button", { name: "Undo" });
+    const about = () =>
+      document.getElementById(undo().getAttribute("aria-describedby")!)
+        ?.textContent;
+    expect(document.activeElement).toBe(undo());
+    expect(about()).toBe("Removed Alice vs Bob.");
+    await press("Undo");
+    expect(names()).toEqual(["Dave vs Bob", "Alice vs Bob"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Alice vs Bob",
+    );
+    expect(about()).toBe("Removed Carol vs Bob.");
+    await press("Undo");
+    expect(names()).toEqual(["Dave vs Bob", "Carol vs Bob", "Alice vs Bob"]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("looks for a restored game only once", async () => {
+    const library = createLibrary();
+    await add(library);
+    await add(library, { white: "Carol" });
+    await open(library);
+    const player = screen.getByRole("searchbox", { name: "Player" });
+    await press("Remove Alice vs Bob");
+    fireEvent.change(player, { target: { value: "carol" } });
+    await press("Undo");
+    expect(names()).toEqual(["Carol vs Bob"]);
+    fireEvent.change(player, { target: { value: "" } });
+    act(() => player.focus());
+    await press("Favorite Carol vs Bob");
+    expect(names()).toContain("Alice vs Bob");
+    expect(document.activeElement).toBe(player);
+  });
+
+  it("does not lose the keyboard focus with a control that is done", async () => {
+    const library = createLibrary();
+    for (const white of ["Alice", "Carol", "Dave"]) {
+      const id = await add(library, { white });
+      await library.setFavorite(id, true);
+    }
+    await open(library);
+    const use = async (name: string) => {
+      const control = screen.getByRole("button", { name });
+      act(() => control.focus());
+      await act(async () => {
+        fireEvent.click(control);
+      });
+    };
+    const focused = () => document.activeElement?.getAttribute("aria-label");
+
+    // Dismissing leads back to where the removed game was.
+    await use("Remove Carol vs Bob");
+    await use("Dismiss");
+    expect(names()).toEqual(["Dave vs Bob", "Alice vs Bob"]);
+    expect(focused()).toBe("Alice vs Bob");
+
+    fireEvent.click(screen.getByLabelText("Favorites only"));
+    await use("Favorite Dave vs Bob");
+    await waitFor(() => expect(names()).toEqual(["Alice vs Bob"]));
+    expect(focused()).toBe("Alice vs Bob");
+    await use("Favorite Alice vs Bob");
+    await waitFor(() => expect(names()).toEqual([]));
+    expect(document.activeElement).toBe(screen.getByRole("status"));
+
+    await use("Clear filters");
+    expect(names()).toHaveLength(2);
+    expect(document.activeElement).toBe(screen.getByRole("status"));
+  });
+
   it("also removes what this tab remembers of the game", async () => {
     const library = createLibrary();
     const id = await add(library);
@@ -482,6 +559,8 @@ describe("library page", () => {
     expect(rows()).toHaveLength(50);
     await press("Show 3 more");
     expect(rows()).toHaveLength(53);
+    // On to the first of them, rather than back to the top.
+    expect(document.activeElement).toBe(rows()[50].querySelector("a"));
     expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
   });
 });

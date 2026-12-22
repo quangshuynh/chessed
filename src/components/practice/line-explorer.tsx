@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { formatTerminalReason } from "@/components/review/review-format";
+import { useFocusHandover } from "@/components/use-focus-handover";
 import { playLine } from "@/lib/chess/line";
 import { uciMoveToSan } from "@/lib/chess/notation";
 import { terminalStateOf } from "@/lib/chess/terminal";
@@ -44,10 +45,15 @@ function PositionCheck({
   useEffect(() => () => controllerRef.current?.abort(), []);
 
   if (ending) {
-    return <p>{formatTerminalReason(ending.reason)}. The line ends here.</p>;
+    return (
+      <p tabIndex={-1}>
+        {formatTerminalReason(ending.reason)}. The line ends here.
+      </p>
+    );
   }
 
   async function ask() {
+    if (answer === "waiting") return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setAnswer("waiting");
@@ -60,18 +66,18 @@ function PositionCheck({
   const known = answer !== null && typeof answer === "object" ? answer : null;
   const reply = known?.lineUci[0] && uciMoveToSan(fen, known.lineUci[0]);
   return (
-    <div className={styles.check}>
+    <>
       {!known && (
         <button
           type="button"
           className="button button-small"
           onClick={() => void ask()}
-          disabled={answer === "waiting"}
+          aria-disabled={answer === "waiting"}
         >
           {answer === "waiting" ? "Evaluating…" : "Evaluate position"}
         </button>
       )}
-      <p aria-live="polite">
+      <p tabIndex={-1} aria-live="polite">
         {known && (
           <>
             <strong>{formatEvaluation(known.evaluation)}</strong> at depth{" "}
@@ -81,7 +87,7 @@ function PositionCheck({
         )}
         {answer === "failed" && "The engine is not available right now."}
       </p>
-    </div>
+    </>
   );
 }
 
@@ -103,6 +109,11 @@ export function LineExplorer({
   onShow: (line: LineId, index: number) => void;
 }) {
   const headingId = useId();
+  const checkRef = useRef<HTMLDivElement>(null);
+  // The button makes room for the answer, and returns with the next position.
+  const handover = useFocusHandover(() =>
+    checkRef.current?.querySelector<HTMLElement>("button, p"),
+  );
   const own = exploration.lines.own;
   const rows: { id: LineId; moves: readonly string[]; value: string | null }[] =
     lines.map(({ id, line }) => ({
@@ -126,7 +137,11 @@ export function LineExplorer({
     .map((move) => move.fen);
 
   return (
-    <section className={styles.explorer} aria-labelledby={headingId}>
+    <section
+      className={styles.explorer}
+      aria-labelledby={headingId}
+      {...handover}
+    >
       <h2 id={headingId}>Explore the lines</h2>
       <ul>
         {rows.map(({ id, moves, value }) => (
@@ -155,17 +170,19 @@ export function LineExplorer({
           </li>
         ))}
       </ul>
-      <PositionCheck
-        // A new position starts without an answer.
-        key={fen}
-        fen={fen}
-        earlierPositions={
-          exploration.index === 0
-            ? earlierPositions.slice(0, -1)
-            : [...earlierPositions, ...visited]
-        }
-        evaluate={evaluate}
-      />
+      <div ref={checkRef} className={styles.check}>
+        <PositionCheck
+          // A new position starts without an answer.
+          key={fen}
+          fen={fen}
+          earlierPositions={
+            exploration.index === 0
+              ? earlierPositions.slice(0, -1)
+              : [...earlierPositions, ...visited]
+          }
+          evaluate={evaluate}
+        />
+      </div>
       <p className={styles.help}>
         {depths.length > 0 &&
           `Evaluations at depth ${depths.join(" and ")}; plus is good for White. `}

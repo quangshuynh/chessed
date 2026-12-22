@@ -24,11 +24,21 @@ const STEPS: Record<string, { rows: number; columns: number }> = {
   ArrowRight: { rows: 0, columns: 1 },
 };
 
-/** Puts focus on the playable board inside, at the square last visited. */
-export function focusBoard(container: HTMLElement | null): void {
-  container
-    ?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')
-    ?.focus();
+/** Where the keyboard enters the playable board inside, if there is one. */
+export function boardEntry(container: HTMLElement | null): HTMLElement | null {
+  return (
+    container?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]') ??
+    null
+  );
+}
+
+interface SquaresProps {
+  fen: string;
+  orientation: PlayerColor;
+  selected: string | null;
+  targets: readonly BoardMove[];
+  onActivate: (square: string) => void;
+  onCancel: () => void;
 }
 
 /**
@@ -36,22 +46,30 @@ export function focusBoard(container: HTMLElement | null): void {
  * a pointer. The whole grid is one tab stop; arrows move between squares.
  */
 export function BoardKeys({
+  playable,
+  ...squares
+}: SquaresProps & { playable: boolean }) {
+  // Kept while the board takes no moves, so the keyboard comes back to it.
+  const [visited, setVisited] = useState<string | null>(null);
+  return playable ? (
+    <Squares {...squares} visited={visited} onVisit={setVisited} />
+  ) : null;
+}
+
+function Squares({
   fen,
   orientation,
+  visited,
   selected,
   targets,
+  onVisit,
   onActivate,
   onCancel,
-}: {
-  fen: string;
-  orientation: PlayerColor;
-  selected: string | null;
-  targets: readonly BoardMove[];
-  onActivate: (square: string) => void;
-  onCancel: () => void;
+}: SquaresProps & {
+  visited: string | null;
+  onVisit: (square: string) => void;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const [visited, setVisited] = useState<string | null>(null);
   const squares = useMemo(() => squaresInOrder(orientation), [orientation]);
   const labels = useMemo(() => describeSquares(fen), [fen]);
   const home = useMemo(() => {
@@ -101,7 +119,7 @@ export function BoardKeys({
               aria-label={`${labels.get(square)}${
                 targets.some(({ to }) => to === square) ? ", possible move" : ""
               }`}
-              onFocus={() => setVisited(square)}
+              onFocus={() => onVisit(square)}
               onClick={() => onActivate(square)}
             />
           ))}

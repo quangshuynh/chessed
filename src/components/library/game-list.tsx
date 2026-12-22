@@ -1,5 +1,13 @@
 import Link from "next/link";
-import { Fragment, useState, type ReactNode, type Ref } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { GameRibbon } from "@/components/game-ribbon";
 import { describeClock, describeResult } from "@/components/game-text";
@@ -7,6 +15,7 @@ import { formatDay } from "@/components/format";
 import { PracticeLink } from "@/components/practice/practice-link";
 import { practiceMarks } from "@/components/practice/practice-marks";
 import { formatAccuracy } from "@/components/review/review-format";
+import { useFocusHandover } from "@/components/use-focus-handover";
 import type { LibraryEntry } from "@/lib/library/game-library";
 import {
   currentSummary,
@@ -44,6 +53,15 @@ function reviewNote(game: SavedGame): string | null {
   }
 }
 
+/** What opens the game in a row, or in the last one if there are fewer. */
+export function gameOpener(
+  list: HTMLUListElement | null,
+  index: number,
+): HTMLElement | null {
+  const row = list?.children[Math.min(index, list.children.length - 1)];
+  return row?.querySelector<HTMLElement>("a, button") ?? null;
+}
+
 /**
  * Games as rows, which arrange themselves by the width they are given. Only as
  * many as are quick to show appear at once.
@@ -61,12 +79,34 @@ export function GameList<Entry>({
   size: number;
   /** Shows the names of the columns where the rows have any. */
   columnNames?: boolean;
-  listRef?: Ref<HTMLUListElement>;
+  listRef?: RefObject<HTMLUListElement | null>;
   children: (entry: Entry, index: number) => ReactNode;
 }) {
   const [shown, setShown] = useState(size);
   const rows = entries.slice(0, shown);
   const more = Math.min(entries.length - rows.length, size);
+  const ownRef = useRef<HTMLUListElement>(null);
+  const ulRef = listRef ?? ownRef;
+
+  /** The row with the focus, whose place the next one takes if it goes. */
+  const placeRef = useRef(0);
+  const handover = useFocusHandover(() =>
+    gameOpener(ulRef.current, placeRef.current),
+  );
+  function keepPlace(event: FocusEvent<HTMLUListElement>) {
+    placeRef.current = [...event.currentTarget.children].findIndex((row) =>
+      row.contains(event.target),
+    );
+    handover.onFocus(event);
+  }
+
+  // Reading goes on with the first game that was not there before.
+  const [continueAt, setContinueAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (continueAt === null) return;
+    gameOpener(ulRef.current, continueAt)?.focus({ preventScroll: true });
+  }, [continueAt, ulRef]);
+
   return (
     <div className={styles.games}>
       {columnNames && (
@@ -80,14 +120,17 @@ export function GameList<Entry>({
           <span className={styles.practice}>Practice</span>
         </div>
       )}
-      <ul ref={listRef} aria-label={label}>
+      <ul ref={ulRef} aria-label={label} {...handover} onFocus={keepPlace}>
         {rows.map(renderRow)}
       </ul>
       {more > 0 && (
         <button
           type="button"
           className="button"
-          onClick={() => setShown((count) => count + size)}
+          onClick={() => {
+            setShown(shown + size);
+            setContinueAt(shown);
+          }}
         >
           Show {more} more
         </button>

@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { useKeyPace } from "@/components/use-step-keys";
 import {
   selectGraphPositionIndex,
   toEvaluationGraphGaps,
@@ -20,6 +21,16 @@ import styles from "./evaluation-graph.module.css";
  */
 const VIEW_WIDTH = 600;
 const VIEW_HEIGHT = 200;
+
+/** Left and Right Arrow are missing because they work on the whole page. */
+const KEY_STEPS: Record<string, number> = {
+  ArrowUp: 1,
+  ArrowDown: -1,
+  PageUp: 10,
+  PageDown: -10,
+  Home: -Infinity,
+  End: Infinity,
+};
 
 export interface EvaluationGraphViewProps {
   graph: EvaluationGraph;
@@ -107,6 +118,16 @@ function EvaluationGraphViewComponent({
   const readoutPoint = hoveredPoint ?? selectedPoint;
   const selectedX = across(selectedPoint?.positionIndex ?? 0, lastIndex);
 
+  const pace = useKeyPace();
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    const step = KEY_STEPS[event.key];
+    const { altKey, ctrlKey, metaKey, shiftKey } = event;
+    if (!step || altKey || ctrlKey || metaKey || shiftKey) return;
+    event.preventDefault();
+    const index = Math.max(0, Math.min(selectedIndex + step, lastIndex));
+    pace(event, () => onSelectPosition(index));
+  }
+
   function positionIndexAt(clientX: number): number | null {
     const bounds = surfaceRef.current?.getBoundingClientRect();
     if (!bounds || bounds.width === 0) return null;
@@ -146,13 +167,7 @@ function EvaluationGraphViewComponent({
           const index = positionIndexAt(event.clientX);
           if (index !== null) onSelectPosition(index);
         }}
-        onKeyDown={(event) => {
-          // Left/Right are already handled once by canonical page navigation.
-          if (event.key === "Home") onSelectPosition(0);
-          else if (event.key === "End") onSelectPosition(lastIndex);
-          else return;
-          event.preventDefault();
-        }}
+        onKeyDown={handleKeyDown}
         onPointerMove={(event) => {
           if (event.pointerType !== "mouse") return;
           setHoveredIndex(positionIndexAt(event.clientX));

@@ -109,10 +109,30 @@ describe("typed moves", () => {
     );
   });
 
+  it.each(["4. Nxd4", "4.Nd4", "nxd4", "Nf3xd4", "nf3-d4", "Nfxd4", "N3d4"])(
+    "reads a move the way people write it down: %s",
+    (text) => {
+      const fen =
+        "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4";
+      expect(parseMoveText(fen, text)?.uci).toBe("f3d4");
+    },
+  );
+
+  it("takes a small b for the pawn before it takes it for a bishop", () => {
+    const both = "4k3/8/8/8/2p5/1P6/8/4KB2 w - - 0 1";
+    expect(parseMoveText(both, "bxc4")?.uci).toBe("b3c4");
+    expect(parseMoveText(both, "Bxc4")?.uci).toBe("f1c4");
+    const bishopOnly = "4k3/8/8/8/2p5/8/8/4KB2 w - - 0 1";
+    expect(parseMoveText(bishopOnly, "bxc4")?.uci).toBe("f1c4");
+  });
+
   it("does not guess between two possible moves", () => {
     const fen = "4k3/8/8/8/8/4K3/8/R6R w - - 0 1";
     expect(parseMoveText(fen, "Re1")).toBeNull();
     expect(parseMoveText(fen, "Rhe1")?.uci).toBe("h1e1");
+    const sameFile = "4k3/8/8/5N2/8/5N2/8/4K3 w - - 0 1";
+    expect(parseMoveText(sameFile, "Nfd4")).toBeNull();
+    expect(parseMoveText(sameFile, "N5d4")?.uci).toBe("f5d4");
   });
 
   it("asks for the piece when a promotion leaves it out", () => {

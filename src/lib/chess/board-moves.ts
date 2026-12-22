@@ -74,33 +74,40 @@ function simplify(text: string): string {
   return text.replace(/[-x=+#!?\s]/g, "");
 }
 
+/** Every simplified way to write a move down. */
+function spellings({ from, lan, piece, san, to }: Move): string[] {
+  const name = piece.toUpperCase();
+  return [
+    simplify(san),
+    lan,
+    // Saying more than necessary, as in "Nf3d4", "Nfd4", and "N3d4".
+    ...(piece === "p"
+      ? []
+      : [from, from[0], from[1]].map((origin) => `${name}${origin}${to}`)),
+  ];
+}
+
 /**
- * Reads a typed move as standard notation or coordinates. Returns null when it
- * is unreadable, illegal, or could mean more than one move.
+ * Reads a typed move as standard notation or coordinates, with or without the
+ * move number. Returns null when it is unreadable, illegal, or could mean more
+ * than one move.
  */
 export function parseMoveText(fen: string, text: string): BoardMove | null {
   const chess = load(fen);
-  const wanted = simplify(text);
-  if (!chess || !wanted) return null;
-  const castling = /^[0oO]{2,3}$/.test(wanted)
-    ? "O".repeat(wanted.length)
-    : null;
-  const matches = (candidate: string) =>
-    castling ? candidate === castling : candidate === wanted;
-  const moves = chess.moves({ verbose: true });
-  const exact = moves.filter(
-    ({ lan, san }) => matches(simplify(san)) || matches(lan),
+  const wanted = simplify(text.replace(/^\s*\d+\s*\.+/, "")).replace(
+    /^[0oO]{2,3}$/,
+    (castling) => "O".repeat(castling.length),
   );
-  // Promotion pieces are often typed in lower case: "a8q".
+  if (!chess || !wanted) return null;
+  const moves = chess.moves({ verbose: true });
+  const written = (read: (text: string) => string) =>
+    moves.filter((move) =>
+      spellings(move).some((spelling) => read(spelling) === read(wanted)),
+    );
+  // Only the capital tells a bishop from the b-pawn, so it counts at first.
+  const exact = written((typed) => typed);
   const found =
-    exact.length > 0
-      ? exact
-      : moves.filter(
-          ({ promotion, san }) =>
-            promotion &&
-            simplify(san).toLowerCase() === wanted.toLowerCase() &&
-            simplify(san)[0] === wanted[0],
-        );
+    exact.length > 0 ? exact : written((typed) => typed.toLowerCase());
   return found.length === 1 ? toBoardMove(found[0]) : null;
 }
 

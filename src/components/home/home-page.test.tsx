@@ -164,6 +164,26 @@ describe("a first visit", () => {
     expect(heading(/find the checkmate/i)).toBeTruthy();
   });
 
+  it("can be solved, and started over, without leaving the keyboard", async () => {
+    await open();
+    const focused = () => document.activeElement!;
+    const play = (from: string, to: string) => {
+      for (const name of [from, to]) {
+        act(() => (square(name) as HTMLElement).focus());
+        fireEvent.click(focused());
+      }
+    };
+    act(() => (square("b3") as HTMLElement).focus());
+    play("b3", "b8");
+    // The board takes no moves until Black has answered, and then goes on.
+    await waitFor(() => expect(focused()).toBe(square("b8, black knight")));
+    play("d1", "d8");
+    const again = screen.getByRole("button", { name: "Play it again" });
+    expect(focused()).toBe(again);
+    fireEvent.click(again);
+    expect(focused()).toBe(square("d8"));
+  });
+
   it("lists nothing it does not have", async () => {
     await open();
     expect(screen.queryByRole("list")).toBeNull();

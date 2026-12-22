@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 
 import { Board, type BoardArrow } from "@/components/board/board";
 import {
@@ -23,6 +16,8 @@ import {
 } from "@/components/library/use-library";
 import { PageWait } from "@/components/page-message";
 import { UnopenedGame } from "@/components/unopened-game";
+import { useFocusHandover } from "@/components/use-focus-handover";
+import { useStepKeys } from "@/components/use-step-keys";
 import workspace from "@/components/workspace.module.css";
 import { reviewGame } from "@/lib/analysis/review-game";
 import { createStockfishAnalyzer } from "@/lib/analysis/stockfish";
@@ -52,7 +47,6 @@ import {
 } from "./browser-output";
 import { EvaluationGraphView } from "./evaluation-graph";
 import { GameSummaryView, type PracticeOffer } from "./game-summary";
-import { reviewNavigationStep } from "./keyboard-navigation";
 import { MoveList } from "./move-list";
 import { MoveReview } from "./move-review";
 import { PlayerIdentity, type AccuracyState } from "./player-identity";
@@ -186,6 +180,9 @@ function GameReview({
   const profiles = usePlayerProfiles(game, profileLoader);
   const plyRef = useRef(currentPly);
   const boardRef = useRef<HTMLElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+  // Starting, cancelling, and finishing an analysis each take a button away.
+  const handover = useFocusHandover(() => messageRef.current);
   const hintId = useId();
 
   /** The single navigation path shared by every control and shortcut. */
@@ -214,16 +211,7 @@ function GameReview({
     [navigate],
   );
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const step = reviewNavigationStep(event);
-      if (step === null) return;
-      event.preventDefault();
-      stepBy(step);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stepBy]);
+  useStepKeys(stepBy);
 
   // All of this is read off the finished review: no engine, no network.
   const graph = useMemo(
@@ -304,7 +292,7 @@ function GameReview({
 
   const players = `${game.white.name} vs ${game.black.name}`;
   return (
-    <main className={workspace.page}>
+    <main className={workspace.page} {...handover}>
       <div className={workspace.layout}>
         <header className={`${workspace.header} ${styles.header}`}>
           <h1>{players}</h1>
@@ -390,6 +378,7 @@ function GameReview({
                 state={state}
                 offer={offer}
                 summaryId={SUMMARY_ID}
+                messageRef={messageRef}
                 onAnalyze={onAnalyze}
                 onCancel={onCancel}
               />

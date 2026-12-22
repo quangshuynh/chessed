@@ -1,3 +1,5 @@
+import type { RefObject } from "react";
+
 import { PracticeLink } from "@/components/practice/practice-link";
 import { useOverdue } from "@/components/use-overdue";
 import type { GameAnalysisProgress } from "@/lib/analysis/game";
@@ -121,11 +123,14 @@ export function ReviewStatus({
   state,
   offer,
   summaryId,
+  messageRef,
   onAnalyze,
   onCancel,
 }: {
   found: FoundGame;
   state: GameReviewState;
+  /** Whichever element says how the analysis is going, or how it went. */
+  messageRef: RefObject<HTMLDivElement | null>;
   /** Null until a review is on screen, and `summaryId` with it. */
   offer: PracticeOffer | null;
   summaryId?: string;
@@ -142,7 +147,13 @@ export function ReviewStatus({
     <div className={styles.status}>
       {offer && <PracticeOffers game={found.game} offer={offer} />}
       <div className={styles.line}>
-        <div role="status" data-state={state.status} className={styles.message}>
+        <div
+          ref={failure ? undefined : messageRef}
+          role="status"
+          tabIndex={-1}
+          data-state={state.status}
+          className={styles.message}
+        >
           {text && <p>{text}</p>}
         </div>
         {offer && summaryId && (
@@ -152,9 +163,15 @@ export function ReviewStatus({
         )}
       </div>
       {failure && (
-        <p className="notice" data-tone="error" role="alert">
-          {failure}
-        </p>
+        <div
+          ref={messageRef}
+          className="notice"
+          data-tone="error"
+          role="alert"
+          tabIndex={-1}
+        >
+          <p>{failure}</p>
+        </div>
       )}
       {state.status === "running" && (
         <div className={styles.progress}>

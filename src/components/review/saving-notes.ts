@@ -61,7 +61,9 @@ export function describeOrigin(
   if (origin.kind === "saved") {
     return `Saved review from ${formatTimestampDay(origin.completedAt)}. The engine did not run again.`;
   }
-  return origin.saving ? describeSaving(origin.saving, tabReason) : null;
+  return origin.saving
+    ? `Review finished. ${describeSaving(origin.saving, tabReason)}`
+    : null;
 }
 
 export function describeUnusable(unusable: UnusableReview): string {

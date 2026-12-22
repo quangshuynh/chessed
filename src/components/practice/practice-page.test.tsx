@@ -285,9 +285,14 @@ describe("a practice position", () => {
     const library = createLibrary();
     const id = await reviewedGame(library, "Bob");
     open(library, id);
+    const hint = await button("Hint");
+    act(() => hint.focus());
     await press("Hint");
     expect(message()).toMatch(/knight on b8/);
     expect(message()).not.toMatch(/c6/);
+    // There is only one, but the keyboard should not lose its place over it.
+    expect(document.activeElement).toBe(hint);
+    expect(hint.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("shows the solution and the refutation when asked", async () => {
@@ -305,13 +310,40 @@ describe("a practice position", () => {
     });
   });
 
-  it("says when a typed move is not possible", async () => {
+  it("says when a typed move is not possible, until something changes", async () => {
     const library = createLibrary();
     const id = await reviewedGame(library, "Bob");
     open(library, id);
+    const entry = await screen.findByRole("textbox", { name: "Your move" });
     await answer("Nc3");
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Nc3/);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Nc3/);
+    expect(entry.getAttribute("aria-describedby")).toBe(alert.id);
     expect(board().dataset.position).toBe(FEN);
+
+    fireEvent.change(entry, { target: { value: "Nc" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(entry.getAttribute("aria-invalid")).toBe("false");
+
+    await press("Play");
+    await screen.findByRole("alert");
+    // The message is about typing, and this move comes from the board.
+    fireEvent.click(await screen.findByRole("gridcell", { name: /^g7/ }));
+    fireEvent.click(await screen.findByRole("gridcell", { name: /^g6/ }));
+    await waitFor(() => expect(message()).toMatch(/That is the game move/));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("starts every position with an empty entry", async () => {
+    const library = createLibrary();
+    const id = await reviewedGame(library, "Bob");
+    open(library, id);
+    const entry = () =>
+      screen.findByRole<HTMLInputElement>("textbox", { name: "Your move" });
+    fireEvent.change(await entry(), { target: { value: "Nc" } });
+    await press("Skip");
+    await screen.findByText("Position 2 of 2");
+    expect((await entry()).value).toBe("");
   });
 
   it("can be answered on the board with the keyboard alone", async () => {
@@ -337,6 +369,8 @@ describe("a practice position", () => {
     // Most checks are over in a moment, and a blink of other text is no help.
     expect(message()).toMatch(/to move/);
     await waitFor(() => expect(message()).toMatch(/Checking Qf6/));
+    await answer("Qg5");
+    expect(message()).toMatch(/Checking Qg5/);
     await press("Show solution");
     await act(async () => pending.reject(new Error("too late")));
     expect(message()).toMatch(/Nc6/);
@@ -595,6 +629,27 @@ describe("before a session", () => {
     });
     await press("Analyze Game");
     expect(await screen.findByText("Position 1 of 2")).toBeTruthy();
+  });
+
+  it("leads the keyboard through an analysis to the question after it", async () => {
+    const library = createLibrary();
+    const { game } = await library.importGame({
+      source: "manual-pgn",
+      pgn: PGN,
+      createdAt: "2026-10-04T12:00:00.000Z",
+    });
+    const run = Promise.withResolvers<typeof review>();
+    open(library, game.id, { reviewRunner: () => run.promise });
+    const start = await button("Analyze Game");
+    act(() => start.focus());
+    await press("Analyze Game");
+    expect(document.activeElement).toBe(screen.getByRole("status"));
+    const cancel = await button("Cancel analysis");
+    act(() => cancel.focus());
+    await act(async () => run.resolve(review));
+    expect(document.activeElement).toBe(
+      await screen.findByRole("heading", { name: /^Whose mistakes/ }),
+    );
   });
 
   it("explains a game that is not there", async () => {

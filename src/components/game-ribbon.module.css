@@ -2,6 +2,7 @@
   min-width: 0;
   display: grid;
   gap: 0.25rem;
+  forced-color-adjust: none;
 }
 .ribbon svg {
   width: 100%;

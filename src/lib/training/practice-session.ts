@@ -120,7 +120,7 @@ export function practiceReducer(
   const done = session.results[session.index] !== null;
   switch (action.type) {
     case "attempt":
-      return done || session.step === "checking"
+      return done
         ? session
         : {
             ...session,

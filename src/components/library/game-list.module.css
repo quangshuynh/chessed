@@ -71,6 +71,7 @@ li.row:hover {
   background: var(--ebony);
   border: 1px solid var(--border-strong);
   border-radius: 0.15rem;
+  forced-color-adjust: none;
 }
 .player[data-color="white"]::before {
   background: var(--maple);

@@ -40,6 +40,23 @@ const MoveCell = memo(function MoveCell({
   );
 });
 
+/**
+ * Scrolls the list as far as it takes to show a move below the column names.
+ * `scrollIntoView` would scroll the page as well, and the board out of sight.
+ */
+function reveal(list: HTMLElement, move: Element): void {
+  const view = list.getBoundingClientRect();
+  const { bottom, top } = move.getBoundingClientRect();
+  const names = list.firstElementChild?.getBoundingClientRect().height ?? 0;
+  const above = top - (view.top + names);
+  const distance = above < 0 ? above : Math.max(0, bottom - view.bottom);
+  if (distance === 0) return;
+  const reducedMotion = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  list.scrollBy({ top: distance, behavior: reducedMotion ? "auto" : "smooth" });
+}
+
 export function MoveList({
   game,
   review,
@@ -57,22 +74,10 @@ export function MoveList({
   const viewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (currentPly === 0) return;
-    const viewport = viewportRef.current;
-    const selected = viewport?.querySelector<HTMLElement>(
-      `[data-ply="${currentPly}"]`,
-    );
-    if (!viewport || !selected) return;
-    const visible = viewport.getBoundingClientRect();
-    const bounds = selected.getBoundingClientRect();
-    if (bounds.top >= visible.top && bounds.bottom <= visible.bottom) return;
-    const reducedMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    selected.scrollIntoView({
-      block: "nearest",
-      behavior: reducedMotion ? "auto" : "smooth",
-    });
+    const list = viewportRef.current;
+    // Before the first move, the start of the game is what matters.
+    const move = list?.querySelector(`[data-ply="${currentPly || 1}"]`);
+    if (list && move) reveal(list, move);
   }, [currentPly]);
 
   function cell(move: ParsedMove | undefined) {

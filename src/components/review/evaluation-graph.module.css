@@ -39,6 +39,7 @@
   cursor: pointer;
   /* Vertical page scrolling must still start from inside the plot on touch. */
   touch-action: pan-y;
+  forced-color-adjust: none;
 }
 .surface svg {
   width: 100%;
@@ -110,6 +111,12 @@
 /* The one move that decided the game is filled in. */
 .marks [data-decisive] {
   background: var(--maple);
+}
+@media (forced-colors: active) {
+  .marks [data-decisive] {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
 }
 .moments {
   display: flex;

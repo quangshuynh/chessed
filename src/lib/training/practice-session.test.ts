@@ -218,9 +218,26 @@ describe("practice session", () => {
     expect(session).toEqual(fresh());
   });
 
-  it("ignores a second move while the first is being checked", () => {
-    const checking = run(fresh(), { type: "attempt", uci: "g1f3" });
-    expect(run(checking, { type: "attempt", uci: "b1c3" })).toEqual(checking);
+  it("judges the second move when it replaces one still being checked", () => {
+    const replaced = run(
+      fresh(),
+      { type: "attempt", uci: "g1f3" },
+      { type: "attempt", uci: "b1c3" },
+    );
+    expect(replaced).toMatchObject({ step: "checking", attemptUci: "b1c3" });
+    const late: PracticeAction = {
+      type: "judged",
+      index: 0,
+      uci: "g1f3",
+      judgement: judged("rejected"),
+    };
+    expect(run(replaced, late)).toEqual(replaced);
+    const solved = run(replaced, {
+      ...late,
+      uci: "b1c3",
+      judgement: judged("solved"),
+    });
+    expect(solved.results[0]).toEqual({ status: "solved", attempts: 1 });
   });
 
   it("finishes after the last position and sums up honestly", () => {

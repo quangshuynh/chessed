@@ -613,24 +613,34 @@ describe("review-page analysis workflow", () => {
     );
   });
 
-  it("scrolls only an out-of-view selected cell and respects reduced motion", async () => {
+  it("scrolls the list, and nothing around it, to keep the selected move in sight", async () => {
     renderPage();
     await loaded();
     const grid = screen.getByRole("grid", { name: "Move history" });
-    const target = screen.getByRole("button", { name: "White move Bb5" });
-    grid.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect;
-    target.getBoundingClientRect = () => ({ top: 120, bottom: 160 }) as DOMRect;
-    const scrollIntoView = vi.fn();
-    target.scrollIntoView = scrollIntoView;
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const place = (element: Element, top: number, bottom: number) => {
+      element.getBoundingClientRect = () =>
+        ({ top, bottom, height: bottom - top }) as DOMRect;
+    };
+    place(grid, 100, 300);
+    place(grid.firstElementChild!, 100, 130);
+    const scrollBy = vi.fn();
+    grid.scrollBy = scrollBy;
+    const visit = (name: string, top: number) => {
+      const move = screen.getByRole("button", { name });
+      place(move, top, top + 40);
+      fireEvent.click(move);
+    };
 
-    target.focus();
-    fireEvent.click(target);
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "nearest",
-      behavior: "auto",
-    });
-    expect(document.activeElement).toBe(target);
+    visit("White move e4", 130);
+    expect(scrollBy).not.toHaveBeenCalled();
+    visit("White move Bb5", 320);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: 60, behavior: "smooth" });
+
+    // Whatever lies under the column names is out of sight as well.
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    visit("White move Nf3", 110);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -20, behavior: "auto" });
+    expect(scrollBy).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
 
@@ -732,6 +742,45 @@ describe("review-page analysis workflow", () => {
     expect(analyzers).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Analyze Again" }));
     expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the keyboard focus where the analysis is reported", async () => {
+    const runs: PromiseWithResolvers<WholeGameReview>[] = [];
+    renderPage({
+      reviewRunner: () => {
+        const run = Promise.withResolvers<WholeGameReview>();
+        runs.push(run);
+        return run.promise;
+      },
+    });
+    await loaded();
+    const use = (name: string) => {
+      const control = screen.getByRole("button", { name });
+      act(() => control.focus());
+      fireEvent.click(control);
+      return control;
+    };
+    const message = () =>
+      screen
+        .getAllByRole("status")
+        .find((element) => element.dataset.state !== undefined);
+
+    use("Analyze Game");
+    expect(document.activeElement).toBe(message());
+    expect(message()?.textContent).toMatch(/Stockfish is analyzing/);
+    use("Cancel analysis");
+    expect(document.activeElement).toBe(message());
+    use("Analyze Again");
+    act(() => screen.getByRole("button", { name: "Cancel analysis" }).focus());
+    await act(async () => runs[1].resolve(fakeReview()));
+    expect(document.activeElement).toBe(message());
+
+    // This one is in the summary, which goes away with the review.
+    use("Analyze Again");
+    expect(document.activeElement).toBe(message());
+    act(() => screen.getByRole("button", { name: "Cancel analysis" }).focus());
+    await act(async () => runs[2].reject(new Error("No engine today.")));
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
   });
 
   it("resets progress on a repeated run and ignores stale completion", async () => {
@@ -1009,12 +1058,22 @@ describe("review-page evaluation graph", () => {
     expect(graph().getAttribute("aria-valuenow")).toBe("1");
   });
 
-  it("jumps to the first and last position with Home and End", async () => {
+  it("answers to every key a slider should, and to no combination", async () => {
     await analyzed();
-    fireEvent.keyDown(graph(), { key: "End" });
-    expect(graph().getAttribute("aria-valuenow")).toBe("5");
-    fireEvent.keyDown(graph(), { key: "Home" });
-    expect(graph().getAttribute("aria-valuenow")).toBe("0");
+    const after = (key: string, modifiers = {}) => {
+      fireEvent.keyDown(graph(), { key, ...modifiers });
+      return graph().getAttribute("aria-valuenow");
+    };
+    expect(after("End")).toBe("5");
+    expect(after("ArrowUp")).toBe("5");
+    expect(after("ArrowDown")).toBe("4");
+    expect(after("ArrowLeft")).toBe("3");
+    expect(after("ArrowUp")).toBe("4");
+    // Ten moves at a time, but never off the graph.
+    expect(after("PageDown")).toBe("0");
+    expect(after("PageUp")).toBe("5");
+    expect(after("Home", { ctrlKey: true })).toBe("5");
+    expect(after("Home")).toBe("0");
   });
 
   it("reports the semantic value rather than a bounded plot value", async () => {
@@ -1305,10 +1364,11 @@ describe("keyboard move navigation", () => {
     fireEvent.keyDown(window, { key: "ArrowRight" });
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(plyLabel()).toBe("Ply 5 / 5");
-    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    // It stays reachable, so whoever pressed it does not lose their place.
+    const next = screen.getByRole("button", { name: "Next" });
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(next);
+    expect(plyLabel()).toBe("Ply 5 / 5");
     for (let press = 4; press >= 0; press -= 1) {
       fireEvent.keyDown(window, { key: "ArrowLeft" });
     }
