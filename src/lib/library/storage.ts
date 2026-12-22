@@ -33,6 +33,16 @@ export interface LibraryStorage {
   close(): void;
 }
 
+const BROWSER_FAULTS: ReadonlySet<string> = new Set([
+  "AbortError",
+  "InvalidStateError",
+  "NotFoundError",
+  "NotReadableError",
+  "TimeoutError",
+  "TransactionInactiveError",
+  "UnknownError",
+]);
+
 /** The browser ran out of room; nothing from the transaction was written. */
 export class StorageQuotaError extends Error {
   constructor() {
@@ -55,8 +65,14 @@ export class StorageUnavailableError extends Error {
   }
 }
 
+/**
+ * Browser faults such as a lost connection or a damaged disk cache become
+ * errors callers know how to survive. Anything else is a bug and stays visible.
+ */
 export function toStorageError(error: unknown): unknown {
-  return error instanceof Error && error.name === "QuotaExceededError"
-    ? new StorageQuotaError()
+  if (!(error instanceof Error)) return error;
+  if (error.name === "QuotaExceededError") return new StorageQuotaError();
+  return BROWSER_FAULTS.has(error.name)
+    ? new StorageUnavailableError("failed", error)
     : error;
 }

@@ -218,11 +218,25 @@ export class GameLibrary {
   }
 
   async importGame(payload: ReviewSessionPayload): Promise<ImportResult> {
-    const imported = createSavedGame({
-      payload,
-      game: parsePgnToReviewGame(payload.pgn),
-      now: this.timestamp(),
-    });
+    return this.placeGame(
+      createSavedGame({
+        payload,
+        game: parsePgnToReviewGame(payload.pgn),
+        now: this.timestamp(),
+      }),
+    );
+  }
+
+  /** Tries again to keep a tab-only game on the device. */
+  async settleGame(id: string): Promise<ImportResult | null> {
+    const inTab = await this.collect("tab", id);
+    const game = this.readGame(inTab?.game);
+    return game
+      ? this.placeGame({ ...game, lastOpenedAt: this.timestamp() })
+      : null;
+  }
+
+  private async placeGame(imported: SavedGame): Promise<ImportResult> {
     const inTab = await this.collect("tab", imported.id);
     const tabGame = this.readGame(inTab?.game);
     const candidate = tabGame
@@ -535,7 +549,7 @@ export class GameLibrary {
     this.channel?.postMessage(change);
   }
 
-  /** Null means that home cannot be used; every other failure is thrown. */
+  /** Null means that home cannot be used now; every other error is thrown. */
   private async run<T>(
     home: GameHome,
     stores: readonly StoreName[],
@@ -543,9 +557,14 @@ export class GameLibrary {
     work: (transaction: StorageTransaction) => Promise<T>,
   ): Promise<{ value: T } | null> {
     const storage = this.storages[home];
-    if (!storage || (home === "device" && this.problem)) return null;
+    // A single failed operation may have been bad luck; the rest never recovers
+    // while the page is open, and asking again could mean waiting again.
+    const hopeless = this.problem !== null && this.problem !== "failed";
+    if (!storage || (home === "device" && hopeless)) return null;
     try {
-      return { value: await storage.transact(stores, mode, work) };
+      const value = await storage.transact(stores, mode, work);
+      if (home === "device") this.problem = null;
+      return { value };
     } catch (error) {
       if (!(error instanceof StorageUnavailableError)) throw error;
       this.problem = error.reason;

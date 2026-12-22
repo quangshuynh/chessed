@@ -180,7 +180,8 @@ export function mergeDuplicateImport(
     url: saved.url ?? imported.url,
     white: mergePlayer(saved.white, imported.white),
     black: mergePlayer(saved.black, imported.black),
-    playerColor: saved.playerColor ?? imported.playerColor,
+    // Whoever was searched for last is whose side the user came to see.
+    playerColor: imported.playerColor ?? saved.playerColor,
     timeControl: saved.timeControl ?? imported.timeControl,
     timeClass: saved.timeClass ?? imported.timeClass,
     playedOn: saved.playedOn ?? imported.playedOn,

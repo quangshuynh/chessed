@@ -5,6 +5,7 @@ import { isCurrentAnalysisKey } from "./analysis-profile";
 import type { LibraryEntry } from "./game-library";
 import { REVIEW_SUMMARY_VERSION } from "./saved-analysis";
 import type { SavedGame, SavedReviewSummary } from "./saved-game";
+import type { SavedPractice } from "./saved-practice";
 
 export type LibrarySort =
   | "opened"
@@ -78,19 +79,27 @@ export interface PracticeProgress {
   remaining: number;
 }
 
+export function isSolved(practice: SavedPractice | null, ply: number): boolean {
+  const status = practice?.outcomes[ply]?.status;
+  return status === "solved" || status === "assisted";
+}
+
+export function progressThrough(
+  plies: readonly number[],
+  practice: SavedPractice | null,
+): PracticeProgress {
+  const solved = plies.filter((ply) => isSolved(practice, ply)).length;
+  return { total: plies.length, solved, remaining: plies.length - solved };
+}
+
 export function practiceProgress(
   entry: Pick<LibraryEntry, "game" | "practice">,
   side: PlayerColor,
 ): PracticeProgress | null {
   const summary = currentSummary(entry.game);
-  if (!summary) return null;
-  const outcomes = entry.practice[side]?.outcomes ?? {};
-  const plies = summary[side].practicePlies;
-  const solved = plies.filter((ply) => {
-    const status = outcomes[ply]?.status;
-    return status === "solved" || status === "assisted";
-  }).length;
-  return { total: plies.length, solved, remaining: plies.length - solved };
+  return summary
+    ? progressThrough(summary[side].practicePlies, entry.practice[side])
+    : null;
 }
 
 /**

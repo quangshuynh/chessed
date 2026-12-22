@@ -87,6 +87,21 @@ describe("saved game creation", () => {
     });
   });
 
+  it("claims no side it cannot vouch for", () => {
+    const { summary } = CHESSCOM_PAYLOAD;
+    const searched = (requestedUsername: string) =>
+      create({
+        ...CHESSCOM_PAYLOAD,
+        summary: { ...summary!, requestedUsername },
+      }).playerColor;
+    expect(searched(" alice ")).toBe("white");
+    expect(searched("SomeoneElse")).toBeNull();
+    // A name in a pasted PGN says nothing about who is reading it.
+    expect(
+      create({ ...CHESSCOM_PAYLOAD, source: "manual-pgn" }).playerColor,
+    ).toBeNull();
+  });
+
   it("keeps the exact custom starting position and final position", () => {
     const saved = create({
       pgn: `[SetUp "1"]\n[FEN "8/P6k/8/8/8/8/7K/8 w - - 0 40"]\n\n40. a8=N *`,
@@ -152,13 +167,19 @@ describe("duplicate imports", () => {
     });
   });
 
-  it("never replaces a side the user already chose", () => {
-    const chosen: SavedGame = {
+  it("follows the player searched for last, and keeps the side otherwise", () => {
+    const seenAsWhite: SavedGame = {
       ...create(CHESSCOM_PAYLOAD),
       playerColor: "white",
     };
+    const seenAsBlack = create(CHESSCOM_PAYLOAD);
+    expect(seenAsBlack.playerColor).toBe("black");
+    expect(mergeDuplicateImport(seenAsWhite, seenAsBlack).playerColor).toBe(
+      "black",
+    );
     expect(
-      mergeDuplicateImport(chosen, create(CHESSCOM_PAYLOAD)).playerColor,
+      mergeDuplicateImport(seenAsWhite, { ...seenAsBlack, playerColor: null })
+        .playerColor,
     ).toBe("white");
   });
 });
