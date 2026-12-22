@@ -3,11 +3,16 @@ import type { ParsedReviewGame } from "@/lib/chess/types";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
-import type { PracticeOutcome } from "@/lib/training/practice-outcome";
+import type { PracticeOutcomes } from "@/lib/training/practice-outcome";
 
-import { analysisCacheKey, isCurrentAnalysisKey } from "./analysis-profile";
+import {
+  analysisCacheKey,
+  contentOfAnalysisKey,
+  isCurrentAnalysisKey,
+} from "./analysis-profile";
 import { createMemoryStorage } from "./memory-storage";
 import {
+  isExpendable,
   LIBRARY_LIMITS,
   planEviction,
   type LibraryLimits,
@@ -16,6 +21,7 @@ import {
 import {
   decodeAnalysis,
   encodeAnalysis,
+  lacksConfirmation,
   reviewDescribesGame,
   REVIEW_SUMMARY_VERSION,
   summarizeReview,
@@ -46,9 +52,8 @@ import {
   type TransactionMode,
 } from "./storage";
 
-/** Where a game lives: kept on this device, or only until this tab closes. */
+/** Where a game lives: on this device, or only in this page's memory. */
 export type GameHome = "device" | "tab";
-const HOMES: readonly GameHome[] = ["device", "tab"];
 const SIDES: readonly PlayerColor[] = ["white", "black"];
 
 export type TabOnlyReason =
@@ -62,7 +67,9 @@ export type GameLookup =
   | { status: "found"; game: SavedGame; home: GameHome }
   | { status: "missing" }
   /** The record exists, but not even its PGN could be read. */
-  | { status: "damaged" };
+  | { status: "damaged" }
+  /** The device could not be asked, so the game may well be there. */
+  | { status: "unavailable" };
 
 export type SavedReviewLookup =
   | { status: "ready"; review: WholeGameReview; completedAt: string }
@@ -73,16 +80,21 @@ export type SavedReviewLookup =
   /** Removed to free space; the game and its results remain. */
   | { status: "evicted"; completedAt: string }
   /** Failed its integrity checks and was discarded. */
-  | { status: "damaged" };
+  | { status: "damaged" }
+  /** The device could not be asked. */
+  | { status: "unavailable" };
 
 export type SaveReviewResult =
   | { status: "saved" }
-  /** Usable until this tab closes, but not stored on the device. */
+  /** Usable for as long as this page is open, but not stored on the device. */
   | {
       status: "tab-only";
       reason: "tab-game" | "full" | "quota" | "unavailable";
     }
-  | { status: "not-saved"; reason: "game-removed" | "incompatible" };
+  | {
+      status: "not-saved";
+      reason: "game-removed" | "incompatible" | "unconfirmed";
+    };
 
 export interface LibraryEntry {
   game: SavedGame;
@@ -104,10 +116,15 @@ export interface LibraryChange {
   gameId: string | null;
 }
 
-/** Everything stored for one game, so a removal can be undone. */
+interface StoredRecord {
+  store: StoreName;
+  record: object;
+}
+
+/** Everything that was stored for one game, so a removal can be undone. */
 export interface RemovedGame {
   home: GameHome;
-  records: readonly { store: StoreName; record: object }[];
+  records: readonly StoredRecord[];
 }
 
 export type LibraryChannel = Pick<
@@ -136,21 +153,22 @@ function isLibraryChange(value: unknown): value is LibraryChange {
   );
 }
 
-function withoutEvidence(review: SavedReviewSummary): SavedReviewSummary {
-  return { ...review, evidenceBytes: null };
+/** A summary cannot know whether its evidence is still on file. */
+function withEvidenceOnFile(
+  game: SavedGame,
+  onFile: ReadonlySet<string>,
+): SavedGame {
+  const { review } = game;
+  return review && !onFile.has(review.analysisKey)
+    ? { ...game, review: { ...review, evidenceBytes: null } }
+    : game;
 }
 
 /** Evidence on file, described through the games that use it. */
 function storedEvidence(games: readonly SavedGame[]): StoredEvidence[] {
   const byKey = new Map<string, StoredEvidence>();
   for (const { contentKey, favorite, lastOpenedAt, review } of games) {
-    if (
-      !review ||
-      review.evidenceBytes === null ||
-      !isCurrentAnalysisKey(contentKey, review.analysisKey)
-    ) {
-      continue;
-    }
+    if (!review || review.evidenceBytes === null) continue;
     const known = byKey.get(review.analysisKey);
     byKey.set(review.analysisKey, {
       key: review.analysisKey,
@@ -160,6 +178,7 @@ function storedEvidence(games: readonly SavedGame[]): StoredEvidence[] {
           ? known.lastUsedAt
           : lastOpenedAt,
       favorite: favorite || (known?.favorite ?? false),
+      usable: isCurrentAnalysisKey(contentKey, review.analysisKey),
     });
   }
   return [...byKey.values()];
@@ -168,8 +187,9 @@ function storedEvidence(games: readonly SavedGame[]): StoredEvidence[] {
 /** How much of the device's space the library takes up. */
 export function libraryUsage(entries: readonly LibraryEntry[]): {
   games: number;
-  /** Complete reviews on file. Games with the same moves share one. */
+  /** Reviews that open at once. Games with the same moves share one. */
   reviews: number;
+  /** All engine evidence, including what no current review can use. */
   evidenceBytes: number;
 } {
   const games = entries
@@ -178,33 +198,49 @@ export function libraryUsage(entries: readonly LibraryEntry[]): {
   const evidence = storedEvidence(games);
   return {
     games: games.length,
-    reviews: evidence.length,
+    reviews: evidence.filter(({ usable }) => usable).length,
     evidenceBytes: evidence.reduce((total, { bytes }) => total + bytes, 0),
   };
+}
+
+/** Browser storage said no. Anything else is a bug and stays visible. */
+function isStorageError(
+  error: unknown,
+): error is StorageUnavailableError | StorageQuotaError {
+  return (
+    error instanceof StorageUnavailableError ||
+    error instanceof StorageQuotaError
+  );
 }
 
 /**
  * The one place that reads and writes saved games, engine evidence, and
  * practice results.
  *
- * A game lives in exactly one home. Device storage is preferred; whenever it
- * is switched off, missing, full, or broken, the game stays usable in this tab
- * instead, and callers are told so they can say it.
+ * Device storage is preferred; whenever it is switched off, missing, full, or
+ * broken, a game stays usable in this tab instead, and callers are told so they
+ * can say it. A device that cannot be asked is never taken for one that holds
+ * nothing: lookups answer "unavailable", and changes are rejected.
  */
 export class GameLibrary {
-  private readonly storages: Record<GameHome, LibraryStorage | null>;
+  private readonly storages: Partial<Record<GameHome, LibraryStorage>>;
+  /** In the order they are asked. */
+  private readonly homes: readonly GameHome[];
   private readonly listeners = new Set<(change: LibraryChange) => void>();
   readonly limits: LibraryLimits;
   private readonly now: () => Date;
   private readonly saveToDevice: () => boolean;
   private readonly channel: LibraryChannel | null;
   private problem: StorageUnavailableReason | null;
+  /** Set once giving up reviews has made no room for a write. */
+  private freeingIsFutile = false;
 
   constructor(options: GameLibraryOptions) {
     this.storages = {
-      device: options.device,
+      device: options.device ?? undefined,
       tab: options.tab ?? createMemoryStorage(),
     };
+    this.homes = options.device ? ["device", "tab"] : ["tab"];
     this.problem = options.device ? null : "unsupported";
     this.limits = options.limits ?? LIBRARY_LIMITS;
     this.now = options.now ?? (() => new Date());
@@ -221,12 +257,6 @@ export class GameLibrary {
     return () => this.listeners.delete(listener);
   }
 
-  /** Why games cannot be kept on this device, or null when they can. */
-  async deviceProblem(): Promise<StorageUnavailableReason | null> {
-    await this.run("device", ["games"], "readonly", async () => undefined);
-    return this.problem;
-  }
-
   async importGame(payload: ReviewSessionPayload): Promise<ImportResult> {
     return this.placeGame(
       createSavedGame({
@@ -237,54 +267,41 @@ export class GameLibrary {
     );
   }
 
-  /** Tries again to keep a tab-only game on the device. */
+  /**
+   * Tries again to keep on the device what so far only this tab has. Null
+   * means that this tab has nothing of its own for the game.
+   */
   async settleGame(id: string): Promise<ImportResult | null> {
-    const inTab = await this.collect("tab", id);
-    const game = this.readGame(inTab?.game);
+    const game = await this.run("tab", ["games"], "readonly", async (tx) =>
+      this.readGame(await tx.get("games", id)),
+    );
     return game
       ? this.placeGame({ ...game, lastOpenedAt: this.timestamp() })
       : null;
   }
 
-  private async placeGame(imported: SavedGame): Promise<ImportResult> {
-    const inTab = await this.collect("tab", imported.id);
-    const tabGame = this.readGame(inTab?.game);
-    const candidate = tabGame
-      ? mergeDuplicateImport(tabGame, imported)
-      : imported;
-
-    const stored = await this.importToDevice(candidate, inTab?.others ?? []);
-    if (typeof stored === "object") {
-      if (inTab) await this.discard("tab", imported.id);
-      this.announce({ kind: "games", gameId: imported.id });
-      return {
-        ...stored,
-        status: tabGame ? "existing" : stored.status,
-        home: "device",
-      };
-    }
-    await this.run("tab", ["games"], "readwrite", (tx) =>
-      tx.put("games", candidate),
-    );
-    this.announce({ kind: "games", gameId: imported.id });
-    return {
-      game: candidate,
-      status: tabGame ? "existing" : "added",
-      home: "tab",
-      tabReason: stored,
-    };
-  }
-
   async getGame(id: string): Promise<GameLookup> {
     let damaged = false;
-    for (const home of HOMES) {
-      const raw = await this.run(home, ["games"], "readonly", (tx) =>
-        tx.get("games", id),
-      );
-      if (!raw || raw.value === undefined) continue;
-      const game = this.readGame(raw.value);
-      if (game) return { status: "found", game, home };
-      damaged = true;
+    try {
+      const found = await this.firstHome(async (home) => {
+        const { onFile, value } = await this.run(
+          home,
+          ["games", "analyses"],
+          "readonly",
+          async (tx) => ({
+            value: await tx.get("games", id),
+            onFile: new Set(await tx.keys("analyses")),
+          }),
+        );
+        if (value === undefined) return null;
+        const game = this.readGame(value);
+        if (!game) damaged = true;
+        return game && { game: withEvidenceOnFile(game, onFile), home };
+      });
+      if (found) return { status: "found", ...found };
+    } catch (error) {
+      if (!(error instanceof StorageUnavailableError)) throw error;
+      return { status: "unavailable" };
     }
     return { status: damaged ? "damaged" : "missing" };
   }
@@ -292,31 +309,36 @@ export class GameLibrary {
   async listGames(): Promise<LibraryListing> {
     const entries = new Map<string, LibraryEntry>();
     const unreadable: string[] = [];
-    for (const home of HOMES) {
-      const rows = await this.run(
+    for (const home of this.homes) {
+      const read = await this.run(
         home,
-        ["games", "practice"],
+        STORE_NAMES,
         "readonly",
         async (tx) => ({
           games: await tx.getAll("games"),
           practice: await tx.getAll("practice"),
+          onFile: new Set(await tx.keys("analyses")),
         }),
-      );
-      if (!rows) continue;
+      ).catch((error: unknown) => {
+        // The listing says so itself; see `problem`.
+        if (error instanceof StorageUnavailableError) return null;
+        throw error;
+      });
+      if (!read) continue;
       const practice = new Map(
-        rows.value.practice.flatMap((value) => {
+        read.practice.flatMap((value) => {
           const record = parseSavedPractice(value);
           return record ? [[record.key, record] as const] : [];
         }),
       );
-      for (const value of rows.value.games) {
+      for (const value of read.games) {
         const game = this.readGame(value);
         if (!game) {
           const id = (value as { id?: unknown } | null)?.id;
           if (typeof id === "string") unreadable.push(id);
         } else if (!entries.has(game.id)) {
           entries.set(game.id, {
-            game,
+            game: withEvidenceOnFile(game, read.onFile),
             home,
             practice: {
               white: practice.get(practiceKey(game.id, "white")) ?? null,
@@ -334,11 +356,11 @@ export class GameLibrary {
   }
 
   async markOpened(id: string): Promise<void> {
-    await this.update(id, () => ({ lastOpenedAt: this.timestamp() }));
+    await this.update(id, { lastOpenedAt: this.timestamp() });
   }
 
   async setFavorite(id: string, favorite: boolean): Promise<void> {
-    await this.update(id, () => ({ favorite }));
+    await this.update(id, { favorite });
   }
 
   /** Null means that the reader played neither side. */
@@ -346,7 +368,7 @@ export class GameLibrary {
     id: string,
     playerColor: PlayerColor | null,
   ): Promise<void> {
-    await this.update(id, () => ({ playerColor }));
+    await this.update(id, { playerColor });
   }
 
   /** Rebuilds the saved review, or explains why there is none to show. */
@@ -357,77 +379,81 @@ export class GameLibrary {
     const { contentKey, id, review: known } = input.game;
     const key = analysisCacheKey(contentKey);
     let damaged = false;
-    for (const home of HOMES) {
-      const raw = await this.run(home, ["analyses"], "readonly", (tx) =>
-        tx.get("analyses", key),
-      );
-      if (!raw || raw.value === undefined) continue;
-      const review = decodeAnalysis({
-        value: raw.value,
-        contentKey,
-        game: input.parsed,
-      });
-      if (!review) {
+    try {
+      const found = await this.firstHome(async (home) => {
+        const value = await this.run(home, ["analyses"], "readonly", (tx) =>
+          tx.get("analyses", key),
+        );
+        if (value === undefined) return null;
+        const review = decodeAnalysis({
+          value,
+          contentKey,
+          game: input.parsed,
+        });
+        if (review) return { review, analysis: value as SavedAnalysis };
         damaged = true;
         await this.discardEvidence(home, key);
-        continue;
+        return null;
+      });
+      if (found) {
+        const { analysis, review } = found;
+        if (
+          known?.analysisKey !== key ||
+          known.summaryVersion !== REVIEW_SUMMARY_VERSION
+        ) {
+          await this.ifPossible(
+            this.update(id, { review: summarizeReview({ review, analysis }) }),
+          );
+        }
+        return { status: "ready", review, completedAt: analysis.completedAt };
       }
-      const analysis = raw.value as SavedAnalysis;
-      if (
-        home === "device" &&
-        (known?.analysisKey !== key ||
-          known.summaryVersion !== REVIEW_SUMMARY_VERSION)
-      ) {
-        await this.update(id, () => ({
-          review: summarizeReview({ review, analysis }),
-        }));
-      }
-      return { status: "ready", review, completedAt: analysis.completedAt };
+    } catch (error) {
+      if (!(error instanceof StorageUnavailableError)) throw error;
+      return { status: "unavailable" };
     }
     if (damaged) return { status: "damaged" };
     if (!known) return { status: "none" };
     return {
-      status: isCurrentAnalysisKey(contentKey, known.analysisKey)
-        ? "evicted"
-        : "outdated",
+      status: known.analysisKey === key ? "evicted" : "outdated",
       completedAt: known.completedAt,
     };
   }
 
   /** Stores a finished review. Partial or foreign evidence is refused. */
   async saveReview(input: {
-    gameId: string;
+    game: SavedGame;
     parsed: ParsedReviewGame;
     review: WholeGameReview;
   }): Promise<SaveReviewResult> {
-    const { gameId, review } = input;
-    const found = await this.getGame(gameId);
-    if (found.status !== "found") {
-      return { status: "not-saved", reason: "game-removed" };
-    }
+    const { game, review } = input;
     const analysis = reviewDescribesGame(review, input.parsed)
       ? encodeAnalysis({
-          contentKey: found.game.contentKey,
+          contentKey: game.contentKey,
           review,
           completedAt: this.timestamp(),
         })
       : null;
-    if (!analysis) return { status: "not-saved", reason: "incompatible" };
+    if (!analysis) {
+      return {
+        status: "not-saved",
+        reason: lacksConfirmation(review) ? "unconfirmed" : "incompatible",
+      };
+    }
     const summary = summarizeReview({ review, analysis });
 
-    const result: SaveReviewResult =
-      found.home === "tab"
-        ? { status: "tab-only", reason: "tab-game" }
-        : await this.saveOnDevice(gameId, analysis, summary);
-    if (result.status === "tab-only") {
-      await this.run("tab", ["games", "analyses"], "readwrite", async (tx) => {
-        await tx.put("analyses", analysis);
-        const game = this.readGame(await tx.get("games", gameId));
-        if (game) await tx.put("games", { ...game, review: summary });
-      });
+    const stored = await this.saveOnDevice(game.id, analysis, summary);
+    if (stored === "quota") {
+      // The numbers are small, and worth keeping without what they rest on.
+      await this.ifPossible(this.update(game.id, { review: summary }));
     }
+    const result: SaveReviewResult =
+      stored === "saved"
+        ? { status: "saved" }
+        : await this.run("tab", ["games", "analyses"], "readwrite", (tx) =>
+            this.keepInTab(tx, { game, analysis, summary, reason: stored }),
+          );
     if (result.status !== "not-saved") {
-      this.announce({ kind: "review", gameId });
+      this.announce({ kind: "review", gameId: game.id });
     }
     return result;
   }
@@ -436,78 +462,68 @@ export class GameLibrary {
     gameId: string,
     side: PlayerColor,
   ): Promise<SavedPractice | null> {
-    for (const home of HOMES) {
-      const raw = await this.run(home, ["practice"], "readonly", (tx) =>
-        tx.get("practice", practiceKey(gameId, side)),
-      );
-      const record = parseSavedPractice(raw?.value);
-      if (record) return record;
-    }
-    return null;
+    return this.firstHome(async (home) =>
+      parseSavedPractice(
+        await this.run(home, ["practice"], "readonly", (tx) =>
+          tx.get("practice", practiceKey(gameId, side)),
+        ),
+      ),
+    );
   }
 
+  /** Returns where the results went, or null if the game is gone. */
   async recordPractice(input: {
     gameId: string;
     side: PlayerColor;
-    outcomes: Readonly<Record<string, PracticeOutcome>>;
-  }): Promise<void> {
-    const { gameId, outcomes, side } = input;
-    for (const home of HOMES) {
-      const recorded = await this.run(
-        home,
-        ["games", "practice"],
-        "readwrite",
-        async (tx) => {
-          if ((await tx.get("games", gameId)) === undefined) return false;
-          const saved = parseSavedPractice(
-            await tx.get("practice", practiceKey(gameId, side)),
-          );
-          await tx.put(
-            "practice",
-            mergePractice({
-              saved,
-              gameId,
-              side,
-              outcomes,
-              now: this.timestamp(),
-            }),
-          );
-          return true;
-        },
-      );
-      if (recorded?.value) {
-        this.announce({ kind: "practice", gameId });
-        return;
-      }
-    }
+    outcomes: PracticeOutcomes;
+  }): Promise<GameHome | null> {
+    const { gameId } = input;
+    const recordedIn = await this.firstHome((home) =>
+      this.run(home, ["games", "practice"], "readwrite", async (tx) => {
+        if ((await tx.get("games", gameId)) === undefined) return null;
+        await this.addPractice(tx, input);
+        return home;
+      }),
+    );
+    if (recordedIn) this.announce({ kind: "practice", gameId });
+    return recordedIn;
   }
 
   /** Deletes a game with its practice, and its evidence once unshared. */
   async removeGame(id: string): Promise<RemovedGame | null> {
-    for (const home of HOMES) {
-      const found = await this.collect(home, id);
-      if (!found) continue;
-      await this.discard(home, id);
-      this.announce({ kind: "games", gameId: id });
-      return {
-        home,
-        records: [{ store: "games", record: found.game }, ...found.others],
-      };
-    }
-    return null;
+    const taken: Partial<Record<GameHome, readonly StoredRecord[]>> = {};
+    // Unless every home can be asked, nobody could say that the game is gone.
+    for (const home of this.homes) taken[home] = await this.take(home, id);
+    const { device = [], tab = [] } = taken;
+    if (device.length + tab.length === 0) return null;
+    this.announce({ kind: "games", gameId: id });
+    return {
+      home: device.length > 0 ? "device" : "tab",
+      records: [...tab, ...device],
+    };
   }
 
-  async restoreGame(removed: RemovedGame): Promise<void> {
-    await this.run(removed.home, STORE_NAMES, "readwrite", async (tx) => {
-      for (const { record, store } of removed.records) {
-        await tx.put(store, record);
-      }
+  /**
+   * Undoes a removal and returns where the game is now. Nothing else still has
+   * these records, so if the device does not take them, this tab does.
+   */
+  async restoreGame({ home, records }: RemovedGame): Promise<GameHome> {
+    const putInto = async (target: GameHome) => {
+      await this.run(target, STORE_NAMES, "readwrite", async (tx) => {
+        for (const { record, store } of records) await tx.put(store, record);
+      });
+      return target;
+    };
+    const restoredIn = await putInto(home).catch((error: unknown) => {
+      if (!isStorageError(error)) throw error;
+      return putInto("tab");
     });
     this.announce({ kind: "games", gameId: null });
+    return restoredIn;
   }
 
   async clearAll(): Promise<void> {
-    for (const home of HOMES) {
+    for (const home of this.homes) {
       await this.run(home, STORE_NAMES, "readwrite", async (tx) => {
         for (const store of STORE_NAMES) await tx.clear(store);
       });
@@ -517,18 +533,10 @@ export class GameLibrary {
 
   /** Frees the bulk of the space while keeping games, results, and practice. */
   async clearEvidence(): Promise<void> {
-    for (const home of HOMES) {
-      await this.run(home, ["games", "analyses"], "readwrite", async (tx) => {
-        await tx.clear("analyses");
-        for (const game of await this.readGames(tx)) {
-          if (game.review) {
-            await tx.put("games", {
-              ...game,
-              review: withoutEvidence(game.review),
-            });
-          }
-        }
-      });
+    for (const home of this.homes) {
+      await this.run(home, ["analyses"], "readwrite", (tx) =>
+        tx.clear("analyses"),
+      );
     }
     this.announce({ kind: "review", gameId: null });
   }
@@ -546,27 +554,57 @@ export class GameLibrary {
     this.channel?.postMessage(change);
   }
 
-  /** Null means that home cannot be used now; every other error is thrown. */
+  /** Rejects with `StorageUnavailableError` if that home cannot be used. */
   private async run<T>(
     home: GameHome,
     stores: readonly StoreName[],
     mode: TransactionMode,
     work: (transaction: StorageTransaction) => Promise<T>,
-  ): Promise<{ value: T } | null> {
+  ): Promise<T> {
     const storage = this.storages[home];
+    if (!storage) throw new StorageUnavailableError("unsupported");
+    if (home === "tab") return storage.transact(stores, mode, work);
     // A single failed operation may have been bad luck; the rest never recovers
     // while the page is open, and asking again could mean waiting again.
-    const hopeless = this.problem !== null && this.problem !== "failed";
-    if (!storage || (home === "device" && hopeless)) return null;
+    if (this.problem !== null && this.problem !== "failed") {
+      throw new StorageUnavailableError(this.problem);
+    }
     try {
       const value = await storage.transact(stores, mode, work);
-      if (home === "device") this.problem = null;
-      return { value };
+      this.problem = null;
+      return value;
     } catch (error) {
-      if (!(error instanceof StorageUnavailableError)) throw error;
-      this.problem = error.reason;
-      return null;
+      if (error instanceof StorageUnavailableError) this.problem = error.reason;
+      throw error;
     }
+  }
+
+  /**
+   * The first home that knows the answer. One that cannot be asked has not said
+   * no, so its error is thrown unless a later home does know.
+   */
+  private async firstHome<T>(
+    ask: (home: GameHome) => Promise<T | null>,
+  ): Promise<T | null> {
+    let unreachable: StorageUnavailableError | null = null;
+    for (const home of this.homes) {
+      try {
+        const answer = await ask(home);
+        if (answer !== null) return answer;
+      } catch (error) {
+        if (!(error instanceof StorageUnavailableError)) throw error;
+        unreachable = error;
+      }
+    }
+    if (unreachable) throw unreachable;
+    return null;
+  }
+
+  /** For writes that only save work later, and must not cost anything now. */
+  private async ifPossible(write: Promise<unknown>): Promise<void> {
+    await write.catch((error: unknown) => {
+      if (!isStorageError(error)) throw error;
+    });
   }
 
   private readGame(value: unknown): SavedGame | null {
@@ -574,164 +612,249 @@ export class GameLibrary {
   }
 
   private async readGames(tx: StorageTransaction): Promise<SavedGame[]> {
+    const onFile = new Set(await tx.keys("analyses"));
     return (await tx.getAll("games")).flatMap((value) => {
       const game = this.readGame(value);
-      return game ? [game] : [];
+      return game ? [withEvidenceOnFile(game, onFile)] : [];
     });
   }
 
-  private async update(
-    id: string,
-    change: (game: SavedGame) => Partial<SavedGame>,
+  private async update(id: string, change: Partial<SavedGame>): Promise<void> {
+    const updated = await this.firstHome((home) =>
+      this.run(home, ["games"], "readwrite", async (tx) => {
+        const game = this.readGame(await tx.get("games", id));
+        if (!game) return null;
+        await tx.put("games", { ...game, ...change });
+        return true;
+      }),
+    );
+    if (updated) this.announce({ kind: "games", gameId: id });
+  }
+
+  private async addPractice(
+    tx: StorageTransaction,
+    results: { gameId: string; side: PlayerColor; outcomes: PracticeOutcomes },
   ): Promise<void> {
-    for (const home of HOMES) {
-      const updated = await this.run(
-        home,
-        ["games"],
-        "readwrite",
-        async (tx) => {
-          const game = this.readGame(await tx.get("games", id));
-          if (!game) return false;
-          await tx.put("games", { ...game, ...change(game) });
-          return true;
-        },
+    const key = practiceKey(results.gameId, results.side);
+    await tx.put(
+      "practice",
+      mergePractice({
+        ...results,
+        saved: parseSavedPractice(await tx.get("practice", key)),
+        now: this.timestamp(),
+      }),
+    );
+  }
+
+  private async placeGame(imported: SavedGame): Promise<ImportResult> {
+    const { contentKey, id } = imported;
+    const inTab = await this.run(
+      "tab",
+      STORE_NAMES,
+      "readonly",
+      async (tx) => ({
+        game: this.readGame(await tx.get("games", id)),
+        analysis: (await tx.get("analyses", analysisCacheKey(contentKey))) as
+          SavedAnalysis | undefined,
+        practice: [
+          parseSavedPractice(
+            await tx.get("practice", practiceKey(id, "white")),
+          ),
+          parseSavedPractice(
+            await tx.get("practice", practiceKey(id, "black")),
+          ),
+        ].filter((record) => record !== null),
+      }),
+    );
+    const candidate = inTab.game
+      ? mergeDuplicateImport(inTab.game, imported)
+      : imported;
+
+    const stored = await this.importToDevice(candidate, inTab.practice);
+    if (typeof stored === "string") {
+      await this.run("tab", ["games"], "readwrite", (tx) =>
+        tx.put("games", candidate),
       );
-      if (updated?.value) {
-        this.announce({ kind: "games", gameId: id });
-        return;
+      this.announce({ kind: "games", gameId: id });
+      return {
+        game: candidate,
+        status: inTab.game ? "existing" : "added",
+        home: "tab",
+        tabReason: stored,
+      };
+    }
+    let { game } = stored;
+    if (inTab.game) {
+      const { analysis } = inTab;
+      const { review } = inTab.game;
+      await this.take("tab", id);
+      if (analysis && review) {
+        game = { ...game, review };
+        if ((await this.saveOnDevice(id, analysis, review)) !== "saved") {
+          await this.run("tab", ["analyses"], "readwrite", (tx) =>
+            tx.put("analyses", analysis),
+          );
+        }
       }
     }
+    this.announce({ kind: "games", gameId: id });
+    return {
+      game,
+      status: inTab.game ? "existing" : stored.status,
+      home: "device",
+    };
   }
 
   private async importToDevice(
     candidate: SavedGame,
-    companions: RemovedGame["records"],
+    practice: readonly SavedPractice[],
   ): Promise<
     { game: SavedGame; status: "added" | "existing" } | TabOnlyReason
   > {
     const attempt = () =>
       this.run("device", STORE_NAMES, "readwrite", async (tx) => {
         const saved = this.readGame(await tx.get("games", candidate.id));
+        let game: SavedGame;
         if (saved) {
-          const game = mergeDuplicateImport(saved, candidate);
-          await tx.put("games", game);
-          return { game, status: "existing" as const };
+          game = mergeDuplicateImport(saved, candidate);
+        } else {
+          if (!this.saveToDevice()) return "disabled" as const;
+          const games = await this.readGames(tx);
+          if (games.length >= this.limits.maxGames) {
+            return "library-full" as const;
+          }
+          // Another game with the same moves may already have been analyzed.
+          const twin = games.find(
+            ({ contentKey }) => contentKey === candidate.contentKey,
+          );
+          game = {
+            ...candidate,
+            review: candidate.review ?? twin?.review ?? null,
+          };
         }
-        if (!this.saveToDevice()) return "disabled" as const;
-        const games = await this.readGames(tx);
-        if (games.length >= this.limits.maxGames) {
-          return "library-full" as const;
-        }
-        // Another game with the same moves may already have been analyzed.
-        const twin = games.find(
-          ({ contentKey }) => contentKey === candidate.contentKey,
-        );
-        const game = {
-          ...candidate,
-          review: candidate.review ?? twin?.review ?? null,
-        };
         await tx.put("games", game);
-        for (const { record, store } of companions) await tx.put(store, record);
-        return { game, status: "added" as const };
+        for (const results of practice) await this.addPractice(tx, results);
+        return { game, status: saved ? "existing" : "added" } as const;
       });
-    const result = await this.withRoom(candidate.pgn.length, attempt);
-    if (result === "quota") return "quota";
-    return result ? result.value : "unavailable";
+    try {
+      return await this.withRoom(candidate.pgn.length, attempt);
+    } catch (error) {
+      if (!(error instanceof StorageUnavailableError)) throw error;
+      return "unavailable";
+    }
   }
 
   private async saveOnDevice(
     gameId: string,
     analysis: SavedAnalysis,
     summary: SavedReviewSummary,
-  ): Promise<SaveReviewResult> {
+  ): Promise<"saved" | "missing" | "full" | "quota" | "unavailable"> {
     const attempt = () =>
-      this.run(
-        "device",
-        ["games", "analyses"],
-        "readwrite",
-        async (tx): Promise<SaveReviewResult> => {
-          const games = await this.readGames(tx);
-          if (!games.some(({ id }) => id === gameId)) {
-            return { status: "not-saved", reason: "game-removed" };
+      this.run("device", ["games", "analyses"], "readwrite", async (tx) => {
+        const games = await this.readGames(tx);
+        if (!games.some(({ id }) => id === gameId)) return "missing" as const;
+        const plan = planEviction({
+          stored: storedEvidence(games).filter(
+            ({ key }) => contentOfAnalysisKey(key) !== analysis.contentKey,
+          ),
+          incomingBytes: analysis.evidence.length,
+          limits: this.limits,
+        });
+        const played = new Set(games.map(({ contentKey }) => contentKey));
+        for (const key of await tx.keys("analyses")) {
+          const content = contentOfAnalysisKey(key);
+          // Evidence that is replaced, or that no game needs any more, goes
+          // along with what has to make room.
+          if (
+            content === analysis.contentKey ||
+            !played.has(content) ||
+            plan.evict.includes(key)
+          ) {
+            await tx.delete("analyses", key);
           }
-          const evidence = storedEvidence(games).filter(
-            ({ key }) => key !== analysis.key,
-          );
-          const plan = planEviction({
-            stored: evidence,
-            incomingBytes: analysis.evidence.length,
-            limits: this.limits,
-          });
-          const kept = new Set(
-            evidence
-              .map(({ key }) => key)
-              .filter((key) => !plan.evict.includes(key)),
-          );
-          // Also drops evidence from replaced engine profiles and from games
-          // that no longer exist.
-          for (const key of await tx.keys("analyses")) {
-            if (!kept.has(key)) await tx.delete("analyses", key);
+        }
+        if (plan.fits) await tx.put("analyses", analysis);
+        for (const game of games) {
+          if (game.contentKey === analysis.contentKey) {
+            await tx.put("games", { ...game, review: summary });
           }
-          if (plan.fits) await tx.put("analyses", analysis);
-          for (const game of games) {
-            if (game.contentKey === analysis.contentKey) {
-              await tx.put("games", {
-                ...game,
-                review: plan.fits ? summary : withoutEvidence(summary),
-              });
-            } else if (
-              game.review &&
-              plan.evict.includes(game.review.analysisKey)
-            ) {
-              await tx.put("games", {
-                ...game,
-                review: withoutEvidence(game.review),
-              });
-            }
-          }
-          return plan.fits
-            ? { status: "saved" }
-            : { status: "tab-only", reason: "full" };
-        },
-      );
-    const result = await this.withRoom(analysis.evidence.length, attempt);
-    if (result === "quota") return { status: "tab-only", reason: "quota" };
-    return result?.value ?? { status: "tab-only", reason: "unavailable" };
+        }
+        return plan.fits ? ("saved" as const) : ("full" as const);
+      });
+    try {
+      return await this.withRoom(analysis.evidence.length, attempt);
+    } catch (error) {
+      if (!(error instanceof StorageUnavailableError)) throw error;
+      return "unavailable";
+    }
   }
 
-  /** Retries a write once after giving up the oldest evidence. */
+  /** The device did not take a review; this tab does, unless it is unwanted. */
+  private async keepInTab(
+    tx: StorageTransaction,
+    input: {
+      game: SavedGame;
+      analysis: SavedAnalysis;
+      summary: SavedReviewSummary;
+      reason: "missing" | "full" | "quota" | "unavailable";
+    },
+  ): Promise<SaveReviewResult> {
+    const { analysis, reason, summary } = input;
+    const known = this.readGame(await tx.get("games", input.game.id));
+    if (!known && reason === "missing") {
+      return { status: "not-saved", reason: "game-removed" };
+    }
+    await tx.put("analyses", analysis);
+    // Without the device, the game itself would be out of reach as well.
+    const game = known ?? (reason === "unavailable" ? input.game : null);
+    if (game) await tx.put("games", { ...game, review: summary });
+    return {
+      status: "tab-only",
+      reason: known || reason === "missing" ? "tab-game" : reason,
+    };
+  }
+
+  /**
+   * Retries a write once after giving up the oldest evidence. If that was no
+   * help, something else fills the disk, and no more is given up for it.
+   */
   private async withRoom<T>(
     neededBytes: number,
     write: () => Promise<T>,
   ): Promise<T | "quota"> {
     try {
-      return await write();
+      const result = await write();
+      this.freeingIsFutile = false;
+      return result;
     } catch (error) {
       if (!(error instanceof StorageQuotaError)) throw error;
     }
+    if (this.freeingIsFutile || !(await this.freeEvidence(neededBytes))) {
+      return "quota";
+    }
     try {
-      return (await this.freeEvidence(neededBytes)) ? await write() : "quota";
+      return await write();
     } catch (error) {
       if (!(error instanceof StorageQuotaError)) throw error;
+      this.freeingIsFutile = true;
       return "quota";
     }
   }
 
-  private async freeEvidence(neededBytes: number): Promise<boolean> {
-    const freed = await this.run(
+  private freeEvidence(neededBytes: number): Promise<boolean> {
+    return this.run(
       "device",
       ["games", "analyses"],
       "readwrite",
       async (tx) => {
-        const games = await this.readGames(tx);
-        const evidence = storedEvidence(games);
-        const evictable = evidence
-          .filter(({ favorite }) => !favorite)
+        const stored = storedEvidence(await this.readGames(tx));
+        const evictable = stored
+          .filter(isExpendable)
           .reduce((total, { bytes }) => total + bytes, 0);
         // Browsers reclaim space lazily, so one exact-size slot is rarely
         // enough. Giving up a quarter at once avoids failing again next time.
         const { evict } = planEviction({
-          stored: evidence,
+          stored,
           incomingBytes: 0,
           limits: this.limits,
           atLeastBytes: Math.min(
@@ -739,71 +862,55 @@ export class GameLibrary {
             Math.max(neededBytes, evictable / 4),
           ),
         });
+        // Nothing may be written here: a full browser refuses that even in a
+        // transaction that deletes far more.
         for (const key of evict) await tx.delete("analyses", key);
-        for (const game of games) {
-          if (game.review && evict.includes(game.review.analysisKey)) {
-            await tx.put("games", {
-              ...game,
-              review: withoutEvidence(game.review),
-            });
-          }
-        }
         return evict.length > 0;
       },
     );
-    return freed?.value ?? false;
   }
 
-  /** Reads a game and everything stored only for it. */
-  private async collect(
-    home: GameHome,
-    id: string,
-  ): Promise<{ game: object; others: RemovedGame["records"] } | null> {
-    const found = await this.run(home, STORE_NAMES, "readonly", async (tx) => {
+  /** Deletes a game and everything only it needs, and returns all of that. */
+  private take(home: GameHome, id: string): Promise<StoredRecord[]> {
+    return this.run(home, STORE_NAMES, "readwrite", async (tx) => {
       const game = await tx.get("games", id);
-      if (typeof game !== "object" || game === null) return null;
-      const others: { store: StoreName; record: object }[] = [];
-      const add = async (store: StoreName, key: string) => {
+      if (typeof game !== "object" || game === null) return [];
+      const records: StoredRecord[] = [{ store: "games", record: game }];
+      const moveOut = async (store: StoreName, key: string) => {
         const record = await tx.get(store, key);
-        if (typeof record === "object" && record !== null) {
-          others.push({ store, record });
-        }
+        if (typeof record !== "object" || record === null) return;
+        records.push({ store, record });
+        await tx.delete(store, key);
       };
-      const { contentKey } = game as Partial<SavedGame>;
-      if (typeof contentKey === "string") {
-        await add("analyses", analysisCacheKey(contentKey));
-      }
-      for (const side of SIDES) await add("practice", practiceKey(id, side));
-      return { game, others };
-    });
-    return found?.value ?? null;
-  }
-
-  private async discard(home: GameHome, id: string): Promise<void> {
-    await this.run(home, STORE_NAMES, "readwrite", async (tx) => {
-      const game = (await tx.get("games", id)) as
-        Partial<SavedGame> | undefined;
       await tx.delete("games", id);
-      for (const side of SIDES) {
-        await tx.delete("practice", practiceKey(id, side));
+      for (const side of SIDES)
+        await moveOut("practice", practiceKey(id, side));
+      const { contentKey } = game as Partial<SavedGame>;
+      const others = await this.readGames(tx);
+      if (others.some((other) => other.contentKey === contentKey)) {
+        return records;
       }
-      const contentKey = game?.contentKey;
-      if (typeof contentKey !== "string") return;
-      const shared = (await this.readGames(tx)).some(
-        (other) => other.contentKey === contentKey,
-      );
-      if (!shared) await tx.delete("analyses", analysisCacheKey(contentKey));
+      for (const key of await tx.keys("analyses")) {
+        if (contentOfAnalysisKey(key) === contentKey) {
+          await moveOut("analyses", key);
+        }
+      }
+      return records;
     });
   }
 
   private async discardEvidence(home: GameHome, key: string): Promise<void> {
-    await this.run(home, ["games", "analyses"], "readwrite", async (tx) => {
-      await tx.delete("analyses", key);
-      for (const game of await this.readGames(tx)) {
-        if (game.review?.analysisKey === key) {
-          await tx.put("games", { ...game, review: null });
+    await this.run(home, ["analyses"], "readwrite", (tx) =>
+      tx.delete("analyses", key),
+    );
+    await this.ifPossible(
+      this.run(home, ["games", "analyses"], "readwrite", async (tx) => {
+        for (const game of await this.readGames(tx)) {
+          if (game.review?.analysisKey === key) {
+            await tx.put("games", { ...game, review: null });
+          }
         }
-      }
-    });
+      }),
+    );
   }
 }

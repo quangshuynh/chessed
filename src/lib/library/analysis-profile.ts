@@ -69,6 +69,11 @@ export function analysisCacheKey(contentKey: string): string {
   return `${contentKey}.${CURRENT_PROFILE_KEY}`;
 }
 
+/** The game content that a key from any build of Chessed belongs to. */
+export function contentOfAnalysisKey(analysisKey: string): string {
+  return analysisKey.split(".", 1)[0];
+}
+
 export function isCurrentAnalysisKey(
   contentKey: string,
   analysisKey: string,

@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GameLibrary } from "@/lib/library/game-library";
 import { createMemoryStorage } from "@/lib/library/memory-storage";
+import type { LibraryStorage } from "@/lib/library/storage";
 import type {
   EngineAnalyzer,
   EngineFactory,
@@ -21,6 +22,7 @@ import type {
   PositionAnalysisRequest,
 } from "@/lib/review/interfaces";
 import { updatePreferences } from "@/lib/settings/preferences";
+import { unreliableStorage } from "@/test-support/broken-storage";
 import { cp, scriptedReview, uciLine } from "@/test-support/review-fixtures";
 
 import { PracticePage } from "./practice-page";
@@ -85,8 +87,8 @@ const { game: parsed, review } = scriptedReview(PGN, [
 const FEN = parsed.positions[3];
 const SECOND_FEN = parsed.positions[9];
 
-function createLibrary(device: "memory" | null = "memory") {
-  return new GameLibrary({ device: device && createMemoryStorage() });
+function createLibrary(device: LibraryStorage | null = createMemoryStorage()) {
+  return new GameLibrary({ device });
 }
 
 async function reviewedGame(library: GameLibrary, player?: string) {
@@ -98,7 +100,7 @@ async function reviewedGame(library: GameLibrary, player?: string) {
       ? { id: "1", requestedUsername: player, white: "Alice", black: "Bob" }
       : undefined,
   });
-  await library.saveReview({ gameId: game.id, parsed, review });
+  await library.saveReview({ game, parsed, review });
   return game.id;
 }
 
@@ -404,6 +406,30 @@ describe("a practice session", () => {
       (await screen.findByRole("heading", { level: 1 })).textContent,
     ).toMatch(/1 of 1/);
     expect(await button("Practice all 2 again")).toBeTruthy();
+  });
+
+  it("says at the end when the results are not kept", async () => {
+    const { device, faults } = unreliableStorage();
+    const library = createLibrary(device);
+    const id = await reviewedGame(library, "Bob");
+    open(library, id);
+    await screen.findByText("Position 1 of 2");
+    faults.left = Number.POSITIVE_INFINITY;
+    await answer("Nc6");
+    await press("Next position");
+    await press("Skip");
+    expect(await screen.findByText(/results could not be saved/)).toBeTruthy();
+  });
+
+  it("does not claim to keep the results of a game that was removed", async () => {
+    const library = createLibrary();
+    const id = await reviewedGame(library, "Bob");
+    open(library, id);
+    await screen.findByText("Position 1 of 2");
+    await library.removeGame(id);
+    await press("Skip");
+    await press("Skip");
+    expect(await screen.findByText(/results could not be saved/)).toBeTruthy();
   });
 
   it("starts with what is not solved yet, or with everything again", async () => {

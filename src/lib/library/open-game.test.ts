@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
+import { unreliableStorage } from "@/test-support/broken-storage";
 
 import { GameLibrary } from "./game-library";
-import { importForReview, openGame } from "./open-game";
+import { importForReview, openGame, toSession } from "./open-game";
 import { createMemoryStorage } from "./memory-storage";
+import type { SavedGame } from "./saved-game";
 import { StorageUnavailableError, type LibraryStorage } from "./storage";
 
 const PAYLOAD: ReviewSessionPayload = {
@@ -78,6 +80,30 @@ describe("opening a game by its id", () => {
     });
   });
 
+  it("moves a tab copy to the device even if the device has the game", async () => {
+    const device = createMemoryStorage();
+    let allowed = false;
+    const library = new GameLibrary({ device, saveToDevice: () => allowed });
+    const { game } = await library.importGame(PAYLOAD);
+    await library.setFavorite(game.id, true);
+    allowed = true;
+    await createLibrary(device).importGame(PAYLOAD);
+    const opened = await openGame(game.id, { library, readSession: noSession });
+    expect(opened).toMatchObject({ home: "device", game: { favorite: true } });
+  });
+
+  it("says when saved moves can no longer be read", async () => {
+    const device = createMemoryStorage();
+    const library = createLibrary(device);
+    const { game } = await library.importGame(PAYLOAD);
+    await device.transact(["games"], "readwrite", (tx) =>
+      tx.put("games", { ...game, pgn: "1. e4 Qxh7" } satisfies SavedGame),
+    );
+    expect(
+      await openGame(game.id, { library, readSession: noSession }),
+    ).toEqual({ status: "unreadable" });
+  });
+
   it("reports a missing game and a session that is not chess", async () => {
     const library = createLibrary();
     expect(
@@ -107,6 +133,15 @@ describe("opening a game by its id", () => {
       readSession: noSession,
     });
     expect(lost).toEqual({ status: "unavailable" });
+  });
+
+  it("does not pretend a game is missing after a single failed read", async () => {
+    const { device, faults } = unreliableStorage();
+    const library = createLibrary(device);
+    const open = () => openGame("nowhere", { library, readSession: noSession });
+    faults.left = 1;
+    expect(await open()).toEqual({ status: "unavailable" });
+    expect(await open()).toEqual({ status: "missing" });
   });
 
   it("does not pretend a game is missing when storage cannot be read", async () => {
@@ -156,15 +191,27 @@ describe("importing a game to review it", () => {
     ).toMatchObject({ status: "found", home: "tab", game: { id } });
   });
 
-  it("opens the game even if this tab's session storage is full", async () => {
-    const library = createLibrary(null);
-    const id = await importForReview(PAYLOAD, {
-      library,
-      saveSession: () => {
-        throw new DOMException("full", "QuotaExceededError");
+  it("can go back to the session as the same game", async () => {
+    const { game } = await createLibrary().importGame({
+      ...PAYLOAD,
+      source: "chesscom",
+      summary: {
+        id: "1",
+        requestedUsername: "bob",
+        white: "Alice",
+        black: "Bob",
+        blackRating: 1500,
+        url: "https://www.chess.com/game/live/123",
       },
     });
-    expect(await library.getGame(id)).toMatchObject({ status: "found" });
+    const again = await createLibrary(null).importGame(toSession(game));
+    const { id, importedAt, lastOpenedAt, ...known } = game;
+    expect(again.game).toMatchObject({ id, ...known });
+    expect(known).toMatchObject({
+      playerColor: "black",
+      externalId: expect.stringContaining("123"),
+    });
+    expect([importedAt, lastOpenedAt]).not.toContain(undefined);
   });
 
   it("does not hide what is wrong with a PGN", async () => {

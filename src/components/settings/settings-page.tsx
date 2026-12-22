@@ -54,7 +54,7 @@ export function SettingsPage({ library: provided }: { library?: GameLibrary }) {
               >
                 {preferences.saveGames
                   ? "Games, reviews and practice results stay in this browser, so you can return to them without analyzing again."
-                  : "Games you open now are gone when you close this tab. Games saved earlier stay."}
+                  : "Games you open now are gone once you reload or close this tab. Games saved earlier stay."}
               </Switch>
               {library && <Usage library={library} listing={listing} />}
               <Protection />

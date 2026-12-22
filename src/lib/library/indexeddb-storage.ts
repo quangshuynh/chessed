@@ -14,6 +14,9 @@ const DEFAULT_OPEN_TIMEOUT_MS = 4_000;
  * One step that turns the previous schema into the next. The database version
  * is the number of steps applied, so released steps are never edited: append a
  * new one instead, and it runs once for every existing library.
+ *
+ * Anything that an older Chessed would misread needs a step as well, even one
+ * that changes no record: it shuts out tabs that still run the older version.
  */
 export type LibraryMigration = (
   database: IDBDatabase,

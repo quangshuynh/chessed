@@ -77,6 +77,15 @@ export function reviewDescribesGame(
   );
 }
 
+/** Whether the engine failed at a double check that this review depends on. */
+export function lacksConfirmation(review: WholeGameReview): boolean {
+  return extractPositionEvidence(review).some(
+    (position) =>
+      position?.status === "analyzed" &&
+      position.analysis.greatConfirmation?.status === "unavailable",
+  );
+}
+
 /** Returns null unless the evidence is complete and from the current profile. */
 export function encodeAnalysis(input: {
   contentKey: string;
@@ -90,7 +99,7 @@ export function encodeAnalysis(input: {
       (position.status === "terminal" ||
         matchesCurrentProfile(position.analysis)),
   );
-  if (!storable) return null;
+  if (!storable || lacksConfirmation(input.review)) return null;
   const key = analysisCacheKey(input.contentKey);
   const evidence = JSON.stringify(positions);
   return {
@@ -132,7 +141,10 @@ export function decodeAnalysis(input: {
     const positions = JSON.parse(record.evidence) as GamePositionAnalysis[];
     if (positions.length !== game.positions.length) return null;
     const review = buildWholeGameReview({ game, positions });
-    return review.provenance.unavailablePositionCount === 0 ? review : null;
+    const complete =
+      review.provenance.unavailablePositionCount === 0 &&
+      !lacksConfirmation(review);
+    return complete ? review : null;
   } catch {
     return null;
   }

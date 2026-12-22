@@ -7,6 +7,7 @@ import type {
   UnusableReview,
 } from "./use-game-review";
 
+const TAB_ONLY = "Kept until you reload or close this tab:";
 const TAB_REASONS: Record<TabOnlyReason, string> = {
   disabled: "saving is turned off in Settings.",
   unavailable: "Chessed cannot store anything in this browser right now.",
@@ -15,8 +16,22 @@ const TAB_REASONS: Record<TabOnlyReason, string> = {
   quota: "the browser has no storage space left for Chessed.",
 };
 
+const NOT_SAVED: Record<
+  Extract<SavingResult, { status: "not-saved" }>["reason"],
+  string
+> = {
+  "game-removed":
+    "This game was removed from the library, so its review was not saved.",
+  unconfirmed:
+    "The engine failed while double-checking a move, so this review is not saved. Analyze the game again for a complete one.",
+  incompatible:
+    "This review could not be saved. It stays here until you leave the page.",
+  failed:
+    "This review could not be saved. It stays here until you leave the page.",
+};
+
 export function describeTabOnlyGame(reason: TabOnlyReason): string {
-  return `Kept in this tab only: ${TAB_REASONS[reason]}`;
+  return `${TAB_ONLY} ${TAB_REASONS[reason]}`;
 }
 
 function describeSaving(
@@ -31,12 +46,10 @@ function describeSaving(
         return describeTabOnlyGame(tabReason ?? "unavailable");
       }
       return saving.reason === "full"
-        ? "Kept in this tab only: reviews of your favorite games already fill the space for reviews."
+        ? `${TAB_ONLY} reviews of your favorite games already fill the space for reviews.`
         : describeTabOnlyGame(saving.reason);
     case "not-saved":
-      return saving.reason === "game-removed"
-        ? "This game was removed from the library, so its review was not saved."
-        : "This review could not be saved. It stays here until you leave the page.";
+      return NOT_SAVED[saving.reason];
   }
 }
 
@@ -59,5 +72,7 @@ export function describeUnusable(unusable: UnusableReview): string {
       return `The engine data from ${formatTimestampDay(unusable.completedAt)} was removed to save space. Analyze the game again to see its review.`;
     case "damaged":
       return "The saved review was damaged and has been discarded. Analyze the game again to rebuild it.";
+    case "unavailable":
+      return "Chessed could not check for a saved review of this game. Reload the page to try again, or analyze the game now.";
   }
 }

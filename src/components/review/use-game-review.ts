@@ -8,16 +8,19 @@ import type {
   SavedReviewLookup,
   SaveReviewResult,
 } from "@/lib/library/game-library";
-import { openGame, type OpenedGame } from "@/lib/library/open-game";
+import {
+  openGame,
+  withRecord,
+  type FoundGame,
+  type OpenedGame,
+} from "@/lib/library/open-game";
 import type { SavedPractice } from "@/lib/library/saved-practice";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import type { EngineAnalyzer, EngineFactory } from "@/lib/review/interfaces";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
 
-export type FoundGame = Extract<OpenedGame, { status: "found" }>;
-
-/** A saved review that exists or existed, but cannot be shown. */
+/** A saved review that exists, existed, or might exist, but cannot be shown. */
 export type UnusableReview = Exclude<
   SavedReviewLookup,
   { status: "ready" | "none" }
@@ -67,8 +70,8 @@ interface Snapshot {
 interface Run {
   controller: AbortController;
   analyzer: EngineAnalyzer;
-  /** The saved review to fall back to if this run does not finish. */
-  kept: CompleteReview | null;
+  /** What was on screen before, in case this run does not finish. */
+  previous: CompleteReview | null;
 }
 
 const NO_PRACTICE: PracticeRecords = { white: null, black: null };
@@ -103,14 +106,19 @@ function isKept({ origin }: CompleteReview): boolean {
   );
 }
 
-/** Losing the shortcut must never cost the feature, so failures mean "none". */
+/** Whether a review saved elsewhere should appear here. */
+function awaitsReview({ status }: GameReviewState): boolean {
+  return status !== "running" && status !== "complete";
+}
+
+/** Losing the shortcut must never cost the feature, so this never fails. */
 async function findSavedReview(
   library: GameLibrary,
   { game, parsed }: Pick<FoundGame, "game" | "parsed">,
 ): Promise<GameReviewState> {
   const saved = await library
     .loadReview({ game, parsed })
-    .catch((): SavedReviewLookup => ({ status: "none" }));
+    .catch((): SavedReviewLookup => ({ status: "unavailable" }));
   switch (saved.status) {
     case "ready":
       return {
@@ -180,35 +188,36 @@ export function useGameReview(options: {
         readSession,
       }).catch((): OpenedGame => ({ status: "unavailable" }));
       if (!active) return;
-      const initial: Snapshot = {
+      setSnapshot({
         id,
         opened,
         review: { status: "checking" },
         practice: NO_PRACTICE,
-      };
-      setSnapshot(initial);
+      });
       if (opened.status !== "found") return;
       const [review, practice] = await Promise.all([
         findSavedReview(source, opened),
         readPractice(source, opened.game.id),
       ]);
-      if (active) setSnapshot({ ...initial, review, practice });
+      if (!active) return;
+      // Anything newer that arrived meanwhile stays, as do the reader's changes
+      // to the game.
+      update(({ review: shown }) =>
+        shown.status === "checking" ? { review, practice } : {},
+      );
     }
     void load(library);
     return () => {
       active = false;
       stopRun();
     };
-  }, [id, library, readSession, stopRun]);
+  }, [id, library, readSession, stopRun, update]);
 
   const found = current?.opened.status === "found" ? current.opened : null;
   const gameId = found?.game.id;
   const parsed = found?.parsed;
   const review = current?.review;
-  const unreviewed =
-    review?.status === "idle" ||
-    review?.status === "cancelled" ||
-    review?.status === "failed";
+  const unreviewed = review !== undefined && awaitsReview(review);
 
   // Another tab can finish a review, mark a favorite, or record practice while
   // this page is open.
@@ -222,18 +231,18 @@ export function useGameReview(options: {
     ) {
       const latest = await source.getGame(openGameId).catch(() => null);
       if (!active || latest?.status !== "found") return;
-      const { game } = latest;
       const practice = await readPractice(source, openGameId);
       const arrived = unreviewed
-        ? await findSavedReview(source, { game, parsed: moves })
+        ? await findSavedReview(source, { game: latest.game, parsed: moves })
         : null;
       if (!active) return;
-      update((known) => ({
+      update(({ opened, review: shown }) => ({
         practice,
-        ...(known.opened.status === "found" && {
-          opened: { ...known.opened, game },
+        ...(opened.status === "found" && {
+          opened: withRecord(opened, latest),
         }),
-        ...(arrived?.status === "complete" && { review: arrived }),
+        ...(arrived?.status === "complete" &&
+          awaitsReview(shown) && { review: arrived }),
       }));
     }
     const unsubscribe = library.subscribe((change) => {
@@ -247,16 +256,37 @@ export function useGameReview(options: {
     };
   }, [gameId, library, parsed, unreviewed, update]);
 
-  function endWithout(kept: CompleteReview | null, interruption: Interruption) {
+  function endWithout(
+    previous: CompleteReview | null,
+    interruption: Interruption,
+  ) {
     update(() => ({
-      review: kept ? { ...kept, interruption } : interruption,
+      review:
+        previous && isKept(previous)
+          ? { ...previous, interruption }
+          : interruption,
     }));
+  }
+
+  /** The review may be on screen, or behind an analysis started over it. */
+  function noteSaving(finished: WholeGameReview, saving: SavingResult) {
+    const settle = (shown: CompleteReview): CompleteReview => ({
+      ...shown,
+      origin: { kind: "fresh", saving },
+    });
+    const run = runRef.current;
+    if (run?.previous?.review === finished) run.previous = settle(run.previous);
+    update(({ review: shown }) =>
+      shown.status === "complete" && shown.review === finished
+        ? { review: settle(shown) }
+        : {},
+    );
   }
 
   async function start() {
     if (!library || !found || !review || runRef.current) return;
     const { game: savedGame, parsed: game } = found;
-    const kept = review.status === "complete" && isKept(review) ? review : null;
+    const previous = review.status === "complete" ? review : null;
     const controller = new AbortController();
     const isCurrent = () => runRef.current?.controller === controller;
     let loading: number | null = null;
@@ -275,10 +305,14 @@ export function useGameReview(options: {
     try {
       analyzer = analyzerFactory({ onLoading });
     } catch (error) {
-      endWithout(kept, { status: "failed", message: describeFailure(error) });
+      endWithout(previous, {
+        status: "failed",
+        message: describeFailure(error),
+      });
       return;
     }
-    runRef.current = { controller, analyzer, kept };
+    const run: Run = { controller, analyzer, previous };
+    runRef.current = run;
     const showProgress = (progress: GameAnalysisProgress) =>
       update(() => ({
         review: { status: "running", progress, loading: null },
@@ -307,32 +341,32 @@ export function useGameReview(options: {
       if (!isCurrent()) return;
       runRef.current = null;
       analyzer.dispose();
-      endWithout(kept, { status: "failed", message: describeFailure(error) });
+      endWithout(run.previous, {
+        status: "failed",
+        message: describeFailure(error),
+      });
       return;
     }
     runRef.current = null;
     analyzer.dispose();
 
-    const show = (saving: SavingResult | null): CompleteReview => ({
-      status: "complete",
-      review: finished,
-      origin: { kind: "fresh", saving },
-      interruption: null,
-    });
-    update(() => ({ review: show(null) }));
+    update(() => ({
+      review: {
+        status: "complete",
+        review: finished,
+        origin: { kind: "fresh", saving: null },
+        interruption: null,
+      },
+    }));
     const saving = await library
-      .saveReview({ gameId: savedGame.id, parsed: game, review: finished })
+      .saveReview({ game: savedGame, parsed: game, review: finished })
       .catch((): SavingResult => ({ status: "not-saved", reason: "failed" }));
-    update(({ review: shown }) =>
-      shown.status === "complete" && shown.review === finished
-        ? { review: show(saving) }
-        : {},
-    );
+    noteSaving(finished, saving);
   }
 
   function cancel() {
     const run = stopRun();
-    if (run) endWithout(run.kept, { status: "cancelled" });
+    if (run) endWithout(run.previous, { status: "cancelled" });
   }
 
   return {

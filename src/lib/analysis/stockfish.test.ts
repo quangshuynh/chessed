@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { InvalidFenError } from "@/lib/analysis/errors";
+import {
+  EngineInitializationError,
+  InvalidFenError,
+} from "@/lib/analysis/errors";
 import { StockfishAnalyzer, type UciWorker } from "@/lib/analysis/stockfish";
+
+const FEN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
 
 class FakeWorker implements UciWorker {
   readonly commands: string[] = [];
   readonly terminate = vi.fn();
-  private readonly messages: Array<(event: MessageEvent<string>) => void> = [];
+  private messages: Array<(event: MessageEvent<string>) => void> = [];
+  private errors: Array<(event: ErrorEvent) => void> = [];
 
   postMessage(message: string): void {
     this.commands.push(message);
@@ -28,14 +34,12 @@ class FakeWorker implements UciWorker {
   }
 
   addEventListener(type: "message" | "error", listener: never): void {
-    if (type === "message") this.messages.push(listener);
+    (type === "message" ? this.messages : this.errors).push(listener);
   }
 
   removeEventListener(type: "message" | "error", listener: never): void {
-    if (type === "message") {
-      const index = this.messages.indexOf(listener);
-      if (index >= 0) this.messages.splice(index, 1);
-    }
+    this.messages = this.messages.filter((known) => known !== listener);
+    this.errors = this.errors.filter((known) => known !== listener);
   }
 
   emit(line: string): void {
@@ -43,6 +47,19 @@ class FakeWorker implements UciWorker {
       listener({ data: line } as MessageEvent<string>);
     }
   }
+
+  /** Browsers deliver these even after the worker was terminated. */
+  crash(): void {
+    for (const listener of this.errors) listener({} as ErrorEvent);
+  }
+}
+
+/** The computer sleeps: whatever came due meanwhile fires once on waking. */
+function sleep(ms: number): void {
+  const { clock } = setTimeout as unknown as {
+    clock: { jump(ms: number): void };
+  };
+  clock.jump(ms);
 }
 
 describe("StockfishAnalyzer", () => {
@@ -155,8 +172,6 @@ describe("StockfishAnalyzer", () => {
 });
 
 describe("starting the engine", () => {
-  const FEN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
-
   /** Says nothing until its engine file has arrived, like the real one. */
   class DownloadingWorker extends FakeWorker {
     private arrived = false;
@@ -223,6 +238,43 @@ describe("starting the engine", () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
+  it("does not hold the time a computer slept against the download", async () => {
+    const { outcome, worker } = startSlowly();
+    await vi.advanceTimersByTimeAsync(20_000);
+    sleep(8 * 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    worker.finishDownload();
+    await expect(outcome).resolves.toBe("e2e4");
+  });
+
+  it("leaves the next engine alone when the broken one fails twice", async () => {
+    vi.useFakeTimers();
+    const broken = new DownloadingWorker();
+    const working = new FakeWorker();
+    const workers = [broken, working];
+    const analyzer = new StockfishAnalyzer({
+      createWorker: () => workers.shift()!,
+    });
+    const outcomes = [1, 2].map(() =>
+      analyzer.analyzePosition({ fen: FEN }).then(
+        ({ bestMoveUci }) => bestMoveUci,
+        (error: Error) => error.name,
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    broken.crash();
+    // The queued search asks for the next engine before the second report.
+    await vi.waitUntil(() => workers.length === 0);
+    broken.crash();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(Promise.all(outcomes)).resolves.toEqual([
+      "EngineInitializationError",
+      "e2e4",
+    ]);
+    expect(working.terminate).not.toHaveBeenCalled();
+  });
+
   it("passes on how much has arrived, but not after giving up", async () => {
     const { heard, outcome, report } = startSlowly();
     await vi.advanceTimersByTimeAsync(10_000);
@@ -247,5 +299,94 @@ describe("starting the engine", () => {
     const searches = worker.commands.filter((line) => line.startsWith("go "));
     expect(searches).toHaveLength(1);
     expect(worker.terminate).not.toHaveBeenCalled();
+  });
+});
+
+describe("an engine that breaks off while it searches", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** Gets ready like the real one, then thinks without ever answering. */
+  class ThinkingWorker extends FakeWorker {
+    postMessage(message: string): void {
+      if (message.startsWith("go ")) this.commands.push(message);
+      else super.postMessage(message);
+    }
+  }
+
+  async function startSearch(signal?: AbortSignal) {
+    vi.useFakeTimers();
+    const thinking = new ThinkingWorker();
+    const fresh = new FakeWorker();
+    const workers = [thinking, fresh];
+    const analyzer = new StockfishAnalyzer({
+      createWorker: () => workers.shift()!,
+      timeoutMs: 30_000,
+    });
+    const search = analyzer.analyzePosition({ fen: FEN, signal });
+    const outcome = search.then(
+      ({ bestMoveUci }) => bestMoveUci,
+      (error: Error) => error.name,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(thinking.commands.at(-1)).toMatch(/^go /);
+    return { analyzer, fresh, outcome, thinking };
+  }
+
+  it("reports a crash and continues with a new engine", async () => {
+    const { analyzer, fresh, outcome, thinking } = await startSearch();
+    const next = analyzer.analyzePosition({ fen: FEN });
+    thinking.crash();
+    await expect(outcome).resolves.toBe("EngineAnalysisError");
+    expect(thinking.terminate).toHaveBeenCalledOnce();
+    thinking.crash();
+    await expect(next).resolves.toMatchObject({ bestMoveUci: "e2e4" });
+    expect(fresh.terminate).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives up after thirty seconds without an answer", async () => {
+    const { analyzer, outcome, thinking } = await startSearch();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(thinking.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(outcome).resolves.toBe("EngineTimeoutError");
+    expect(thinking.commands.at(-1)).toBe("stop");
+    expect(thinking.terminate).toHaveBeenCalledOnce();
+    await expect(analyzer.analyzePosition({ fen: FEN })).resolves.toMatchObject(
+      { bestMoveUci: "e2e4" },
+    );
+  });
+
+  it("does not count the time a computer slept", async () => {
+    const { outcome, thinking } = await startSearch();
+    await vi.advanceTimersByTimeAsync(20_000);
+    sleep(8 * 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(thinking.terminate).not.toHaveBeenCalled();
+    thinking.emit("info depth 12 multipv 1 score cp 31 nodes 100 pv e2e4");
+    thinking.emit("bestmove e2e4");
+    await expect(outcome).resolves.toBe("e2e4");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops at once when it is called off", async () => {
+    const controller = new AbortController();
+    const { outcome, thinking } = await startSearch(controller.signal);
+    controller.abort();
+    await expect(outcome).resolves.toBe("AbortError");
+    expect(thinking.commands.at(-1)).toBe("stop");
+    expect(thinking.terminate).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ends the search and the worker when it is disposed", async () => {
+    const { analyzer, outcome, thinking } = await startSearch();
+    analyzer.dispose();
+    await expect(outcome).resolves.toBe("EngineAnalysisError");
+    expect(thinking.terminate).toHaveBeenCalledOnce();
+    await expect(analyzer.analyzePosition({ fen: FEN })).rejects.toBeInstanceOf(
+      EngineInitializationError,
+    );
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

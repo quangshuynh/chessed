@@ -16,7 +16,13 @@ import { createMemoryStorage } from "@/lib/library/memory-storage";
 import type { LibraryStorage } from "@/lib/library/storage";
 import type { EngineAnalyzer } from "@/lib/review/interfaces";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
-import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
+import { unreliableStorage } from "@/test-support/broken-storage";
+import {
+  cp,
+  mate,
+  scriptedReview,
+  withFailedConfirmation,
+} from "@/test-support/review-fixtures";
 
 import { ReviewPage } from "./review-page";
 
@@ -64,6 +70,20 @@ function createLibrary(
 async function importGame(library: GameLibrary): Promise<string> {
   return (await library.importGame(payload)).game.id;
 }
+
+async function importReviewed(library: GameLibrary): Promise<string> {
+  const { game } = await library.importGame(payload);
+  await library.saveReview({ game, parsed, review });
+  return game.id;
+}
+
+/** An analysis that runs until it is cancelled. */
+const endless: typeof import("@/lib/analysis/review-game").reviewGame = ({
+  signal,
+}) =>
+  new Promise((_, reject) =>
+    signal?.addEventListener("abort", () => reject(signal.reason)),
+  );
 
 function analyzer() {
   return {
@@ -138,15 +158,11 @@ describe("a review that survives the page", () => {
 
   it("brings the saved review back when a new analysis is cancelled", async () => {
     const library = createLibrary();
-    const id = await importGame(library);
-    await library.saveReview({ gameId: id, parsed, review });
+    const id = await importReviewed(library);
     const running = analyzer();
     open(library, id, {
       analyzerFactory: () => running,
-      reviewRunner: ({ signal }) =>
-        new Promise((_, reject) =>
-          signal?.addEventListener("abort", () => reject(signal.reason)),
-        ),
+      reviewRunner: endless,
     });
     fireEvent.click(await button("Analyze Again"));
     fireEvent.click(await button("Cancel analysis"));
@@ -162,8 +178,7 @@ describe("a review that survives the page", () => {
 
   it("brings the saved review back when a new analysis fails", async () => {
     const library = createLibrary();
-    const id = await importGame(library);
-    await library.saveReview({ gameId: id, parsed, review });
+    const id = await importReviewed(library);
     open(library, id, {
       reviewRunner: vi.fn().mockRejectedValue(new Error("engine crashed")),
     });
@@ -171,6 +186,28 @@ describe("a review that survives the page", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /could not be analyzed.*saved review/,
     );
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+  });
+
+  it("finds a review again whose saving had not finished yet", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    const saving = Promise.withResolvers<void>();
+    const save = library.saveReview.bind(library);
+    vi.spyOn(library, "saveReview").mockImplementation(async (input) => {
+      await saving.promise;
+      return save(input);
+    });
+    open(library, id, {
+      reviewRunner: vi.fn(endless).mockResolvedValueOnce(review),
+    });
+    fireEvent.click(await button("Analyze Game"));
+    fireEvent.click(await button("Analyze Again"));
+    await act(async () => saving.resolve());
+    fireEvent.click(await button("Cancel analysis"));
+    expect(
+      await screen.findByText(/cancelled. This is still the saved review/),
+    ).toBeTruthy();
     expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
   });
 
@@ -183,6 +220,23 @@ describe("a review that survives the page", () => {
     fireEvent.click(await button("Analyze Game"));
     await button("Cancel analysis");
     view.unmount();
+    expect(await savedReview(library, id)).toEqual({ status: "none" });
+  });
+
+  it("shows a review that lacks a double check, but does not keep it", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    open(library, id, {
+      reviewRunner: vi.fn(async () => withFailedConfirmation(review)),
+    });
+    fireEvent.click(await button("Analyze Game"));
+    expect(
+      await screen.findByText(
+        "The engine failed while double-checking a move, so this review is not saved. Analyze the game again for a complete one.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+    expect(await button("Analyze Again")).toBeTruthy();
     expect(await savedReview(library, id)).toEqual({ status: "none" });
   });
 
@@ -199,6 +253,7 @@ describe("a review that survives the page", () => {
         /engine data .* removed to save space/,
       ],
       [{ status: "damaged" }, /damaged and has been discarded/],
+      [{ status: "unavailable" }, /could not check .* saved review/],
     ] as const) {
       vi.spyOn(library, "loadReview").mockResolvedValueOnce(lookup);
       const view = open(library, id);
@@ -215,8 +270,58 @@ describe("a review that survives the page", () => {
     open(library, id);
     fireEvent.click(await button("Analyze Game"));
     expect(
-      await screen.findByText(/Kept in this tab only.*cannot store anything/),
+      await screen.findByText(
+        /Kept until you reload or close this tab.*cannot store anything/,
+      ),
     ).toBeTruthy();
+  });
+
+  it("keeps a review even if the device is lost during the analysis", async () => {
+    const { device, faults } = unreliableStorage();
+    const library = createLibrary({ device });
+    const id = await importGame(library);
+    open(library, id, {
+      reviewRunner: async () => {
+        faults.left = Number.POSITIVE_INFINITY;
+        return review;
+      },
+    });
+    fireEvent.click(await button("Analyze Game"));
+    expect(
+      await screen.findByText(
+        /Kept until you reload or close this tab.*cannot store anything/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+    // Leaving for the library and coming back finds it again.
+    cleanup();
+    open(library, id);
+    expect(await button("Analyze Again")).toBeTruthy();
+  });
+
+  it("does not undo a choice made while it looks for a saved review", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    const lookup = Promise.withResolvers<{ status: "none" }>();
+    vi.spyOn(library, "loadReview").mockReturnValue(lookup.promise);
+    open(library, id);
+    fireEvent.click(await button("Favorite Alice vs Bob"));
+    fireEvent.change(screen.getByLabelText("Your side"), {
+      target: { value: "black" },
+    });
+    await waitFor(async () =>
+      expect(await library.getGame(id)).toMatchObject({
+        game: { favorite: true, playerColor: "black" },
+      }),
+    );
+    await act(async () => lookup.resolve({ status: "none" }));
+    await button("Analyze Game");
+    expect(
+      (await button("Favorite Alice vs Bob")).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByLabelText<HTMLSelectElement>("Your side").value).toBe(
+      "black",
+    );
   });
 
   it("does not save a review for a game that was removed meanwhile", async () => {
@@ -235,7 +340,8 @@ describe("a review that survives the page", () => {
     expect((await library.listGames()).entries).toEqual([]);
   });
 
-  it("picks up a review that finished in another tab", async () => {
+  /** One device, and what the second tab does is announced to the first. */
+  function openTwoTabs() {
     const device = createMemoryStorage();
     const listeners: ((event: MessageEvent) => void)[] = [];
     const here = createLibrary({
@@ -254,12 +360,32 @@ describe("a review that survives the page", () => {
         addEventListener: () => undefined,
       },
     });
-    const id = await importGame(here);
-    open(here, id);
+    return { here, elsewhere };
+  }
+
+  it("picks up a review that finished in another tab", async () => {
+    const { elsewhere, here } = openTwoTabs();
+    const { game } = await here.importGame(payload);
+    open(here, game.id);
     await button("Analyze Game");
     await act(async () => {
-      await elsewhere.saveReview({ gameId: id, parsed, review });
+      await elsewhere.saveReview({ game, parsed, review });
     });
+    expect(await button("Analyze Again")).toBeTruthy();
+    expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
+  });
+
+  it("does not miss one that finishes while it is still looking", async () => {
+    const { elsewhere, here } = openTwoTabs();
+    const { game } = await here.importGame(payload);
+    const lookup = Promise.withResolvers<{ status: "none" }>();
+    vi.spyOn(here, "loadReview").mockReturnValueOnce(lookup.promise);
+    open(here, game.id);
+    await screen.findByText("Looking for a saved review…");
+    await act(async () => {
+      await elsewhere.saveReview({ game, parsed, review });
+    });
+    await act(async () => lookup.resolve({ status: "none" }));
     expect(await button("Analyze Again")).toBeTruthy();
     expect(screen.getByText(/^Engine evaluation:/)).toBeTruthy();
   });
@@ -276,8 +402,7 @@ describe("a review that survives the page", () => {
 
   it("links to practice for whoever has something to practice", async () => {
     const library = createLibrary();
-    const id = await importGame(library);
-    await library.saveReview({ gameId: id, parsed, review });
+    const id = await importReviewed(library);
     open(library, id);
     const links = await screen.findAllByRole("link", { name: /Practice/ });
     await waitFor(() =>
@@ -289,8 +414,7 @@ describe("a review that survives the page", () => {
 
   it("lets the reader say which side was theirs", async () => {
     const library = createLibrary();
-    const id = await importGame(library);
-    await library.saveReview({ gameId: id, parsed, review });
+    const id = await importReviewed(library);
     const { container } = open(library, id);
     const side = await screen.findByLabelText<HTMLSelectElement>("Your side");
     // A pasted game cannot tell, so nobody is addressed as its player.
@@ -317,12 +441,12 @@ describe("a review that survives the page", () => {
   });
 
   it("says so when a change to the game could not be kept", async () => {
-    const library = createLibrary();
+    const { device, faults } = unreliableStorage();
+    const library = createLibrary({ device });
     const id = await importGame(library);
     open(library, id);
-    const failure = new Error("disk failure");
-    vi.spyOn(library, "setFavorite").mockRejectedValue(failure);
-    vi.spyOn(library, "setPlayerColor").mockRejectedValue(failure);
+    await button("Analyze Game");
+    faults.left = Number.POSITIVE_INFINITY;
     fireEvent.click(await button("Favorite Alice vs Bob"));
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /could not be saved/,

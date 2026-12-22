@@ -119,7 +119,7 @@ async function add(
       pgn,
       evidence as Parameters<typeof scriptedReview>[1],
     );
-    await library.saveReview({ gameId: game.id, parsed, review });
+    await library.saveReview({ game, parsed, review });
   }
   return game.id;
 }

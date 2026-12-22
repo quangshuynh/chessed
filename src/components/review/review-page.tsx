@@ -30,6 +30,7 @@ import { getMoveSound } from "@/lib/chess/move-sound";
 import { getGameLibrary } from "@/lib/library/browser-library";
 import type { GameLibrary } from "@/lib/library/game-library";
 import { progressThrough } from "@/lib/library/library-query";
+import type { FoundGame } from "@/lib/library/open-game";
 import type { SavedGame } from "@/lib/library/saved-game";
 import { buildEvaluationGraph } from "@/lib/review/evaluation-graph";
 import { summarizeGame } from "@/lib/review/game-summary";
@@ -61,7 +62,6 @@ import styles from "./review-page.module.css";
 import { ReviewStatus } from "./review-status";
 import {
   useGameReview,
-  type FoundGame,
   type GameReviewState,
   type PracticeRecords,
 } from "./use-game-review";

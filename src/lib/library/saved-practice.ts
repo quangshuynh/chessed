@@ -4,12 +4,10 @@ import {
   mergeOutcomes,
   PRACTICE_STATUSES,
   type PracticeOutcome,
+  type PracticeOutcomes,
 } from "@/lib/training/practice-outcome";
 
-export const PRACTICE_RECORD_VERSION = 1;
-
 export interface SavedPractice {
-  recordVersion: typeof PRACTICE_RECORD_VERSION;
   key: string;
   gameId: string;
   side: PlayerColor;
@@ -27,11 +25,10 @@ export function mergePractice(input: {
   saved: SavedPractice | null;
   gameId: string;
   side: PlayerColor;
-  outcomes: Readonly<Record<string, PracticeOutcome>>;
+  outcomes: PracticeOutcomes;
   now: string;
 }): SavedPractice {
   return {
-    recordVersion: PRACTICE_RECORD_VERSION,
     key: practiceKey(input.gameId, input.side),
     gameId: input.gameId,
     side: input.side,
@@ -51,18 +48,24 @@ function isOutcome(value: unknown): boolean {
   );
 }
 
+/** One unreadable result costs that result, not the progress around it. */
 export function parseSavedPractice(value: unknown): SavedPractice | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Partial<SavedPractice>;
   const valid =
-    record.recordVersion === PRACTICE_RECORD_VERSION &&
     typeof record.gameId === "string" &&
     (record.side === "white" || record.side === "black") &&
     record.key === practiceKey(record.gameId, record.side) &&
     typeof record.practicedAt === "string" &&
     Number.isFinite(Date.parse(record.practicedAt)) &&
     typeof record.outcomes === "object" &&
-    record.outcomes !== null &&
-    Object.values(record.outcomes).every(isOutcome);
-  return valid ? (record as SavedPractice) : null;
+    record.outcomes !== null;
+  if (!valid) return null;
+  const outcomes = Object.entries((record as SavedPractice).outcomes);
+  return {
+    ...(record as SavedPractice),
+    outcomes: Object.fromEntries(
+      outcomes.filter(([, outcome]) => isOutcome(outcome)),
+    ),
+  };
 }

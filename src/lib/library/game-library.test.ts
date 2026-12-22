@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parsePgnToReviewGame, PgnParseError } from "@/lib/chess/pgn";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
+import { unreliableStorage } from "@/test-support/broken-storage";
 import {
   cp,
   scriptedReview,
   type ScriptedReview,
+  withFailedConfirmation,
 } from "@/test-support/review-fixtures";
 
 import { analysisCacheKey } from "./analysis-profile";
@@ -16,7 +18,9 @@ import {
   type GameLibraryOptions,
   type LibraryChange,
 } from "./game-library";
-import { openIndexedDbStorage } from "./indexeddb-storage";
+import { LIBRARY_MIGRATIONS, openIndexedDbStorage } from "./indexeddb-storage";
+import type { SavedGame } from "./saved-game";
+import type { SavedPractice } from "./saved-practice";
 import {
   StorageQuotaError,
   StorageUnavailableError,
@@ -68,11 +72,11 @@ const C4 = scriptedReview(tagged("Alice", "1. c4 c5 *"), SCRIPT);
 async function importAndReview(library: GameLibrary, source: ScriptedReview) {
   const { game } = await library.importGame(payload(source.game.pgn));
   const saved = await library.saveReview({
-    gameId: game.id,
+    game,
     parsed: source.game,
     review: source.review,
   });
-  return { id: game.id, saved };
+  return { id: game.id, game, saved };
 }
 
 const lookup = async (
@@ -189,7 +193,7 @@ describe("working without device storage", () => {
   it("keeps games for this tab when the browser offers no storage", async () => {
     const library = createLibrary({ device: null });
     const { id } = await importAndReview(library, E4);
-    expect(await library.deviceProblem()).toBe("unsupported");
+    expect(await library.listGames()).toMatchObject({ problem: "unsupported" });
     expect(await library.getGame(id)).toMatchObject({ home: "tab" });
     expect(await lookup(library, id, E4)).toMatchObject({ status: "ready" });
   });
@@ -203,7 +207,6 @@ describe("working without device storage", () => {
     });
     const result = await library.importGame(payload(E4.game.pgn));
     expect(result).toMatchObject({ home: "tab", tabReason: "unavailable" });
-    expect(await library.deviceProblem()).toBe("newer-version");
     // Whoever lists games must be able to tell "none" from "out of reach".
     expect(await library.listGames()).toMatchObject({
       entries: [{ home: "tab" }],
@@ -214,7 +217,87 @@ describe("working without device storage", () => {
   });
 });
 
+describe("a tab-only game that reaches the device", () => {
+  /** Played with in this tab while saving was off. */
+  async function workedOnInTab(device: LibraryStorage) {
+    const saving = { on: false };
+    const library = createLibrary({ device, saveToDevice: () => saving.on });
+    const { id } = await importAndReview(library, E4);
+    await library.setFavorite(id, true);
+    await library.recordPractice({
+      gameId: id,
+      side: "white",
+      outcomes: { 1: { status: "solved", attempts: 1 } },
+    });
+    saving.on = true;
+    return { id, library };
+  }
+
+  async function expectEverythingThere(device: LibraryStorage, id: string) {
+    const later = createLibrary({ device });
+    expect(await later.getGame(id)).toMatchObject({
+      home: "device",
+      game: { favorite: true },
+    });
+    expect(await lookup(later, id, E4)).toMatchObject({ status: "ready" });
+    expect(await later.getPractice(id, "white")).toMatchObject({
+      outcomes: { 1: { status: "solved" } },
+    });
+  }
+
+  it("takes its review, practice and favorite along", async () => {
+    const device = openDevice();
+    const { id, library } = await workedOnInTab(device);
+    expect(await library.settleGame(id)).toMatchObject({ home: "device" });
+    await expectEverythingThere(device, id);
+  });
+
+  it("does so even if another tab saved the same game first", async () => {
+    const device = openDevice();
+    const { id, library } = await workedOnInTab(device);
+    await createLibrary({ device }).importGame(payload(E4.game.pgn));
+    await createLibrary({ device }).recordPractice({
+      gameId: id,
+      side: "white",
+      outcomes: { 3: { status: "revealed", attempts: 0 } },
+    });
+    expect(await library.settleGame(id)).toMatchObject({ home: "device" });
+    await expectEverythingThere(device, id);
+    expect(await library.getPractice(id, "white")).toMatchObject({
+      outcomes: { 1: { status: "solved" }, 3: { status: "revealed" } },
+    });
+  });
+
+  it("keeps the review here when the device has no room for it", async () => {
+    const device = openDevice();
+    const saving = { on: false };
+    const library = createLibrary({
+      device,
+      saveToDevice: () => saving.on,
+      limits: { maxGames: 10, maxReviews: 0, maxEvidenceBytes: 1e6 },
+    });
+    const { id } = await importAndReview(library, E4);
+    saving.on = true;
+    expect(await library.settleGame(id)).toMatchObject({ home: "device" });
+    expect(await lookup(library, id, E4)).toMatchObject({ status: "ready" });
+  });
+});
+
 describe("reusing engine evidence", () => {
+  /** Makes it look as if another engine setup had analyzed the only game. */
+  const fileUnderAnotherSetup = (device: LibraryStorage) =>
+    tamper(device, async (tx) => {
+      const [game] = (await tx.getAll("games")) as SavedGame[];
+      const [analysis] = (await tx.getAll("analyses")) as { key: string }[];
+      const analysisKey = `${game.contentKey}.0123456789abcdef`;
+      await tx.put("games", {
+        ...game,
+        review: { ...game.review, analysisKey },
+      });
+      await tx.delete("analyses", analysis.key);
+      await tx.put("analyses", { ...analysis, key: analysisKey });
+    });
+
   it("returns an identical review without any engine", async () => {
     const factory = new IDBFactory();
     const first = createLibrary({ device: openDevice(factory) });
@@ -250,30 +333,54 @@ describe("reusing engine evidence", () => {
     const device = openDevice();
     const library = createLibrary({ device });
     const { id } = await importAndReview(library, E4);
-    await tamper(device, async (tx) => {
-      const [game] = (await tx.getAll("games")) as {
-        contentKey: string;
-        review: object;
-      }[];
-      const [analysis] = (await tx.getAll("analyses")) as { key: string }[];
-      const oldKey = `${game.contentKey}.0123456789abcdef`;
-      await tx.put("games", {
-        ...game,
-        review: { ...game.review, analysisKey: oldKey },
-      });
-      await tx.delete("analyses", analysis.key);
-      await tx.put("analyses", { ...analysis, key: oldKey });
-    });
+    await fileUnderAnotherSetup(device);
     expect(await lookup(library, id, E4)).toEqual({
       status: "outdated",
       completedAt: expect.any(String),
     });
   });
 
-  it("discards damaged evidence, says so once, and accepts a fresh analysis", async () => {
+  it("counts evidence of an older configuration, and removes it with its game", async () => {
     const device = openDevice();
     const library = createLibrary({ device });
     const { id } = await importAndReview(library, E4);
+    const { evidenceBytes } = await usage(library);
+    await fileUnderAnotherSetup(device);
+    // It takes up space, but nothing can be opened from it.
+    expect(await usage(library)).toEqual({
+      games: 1,
+      reviews: 0,
+      evidenceBytes,
+    });
+    await library.removeGame(id);
+    expect(
+      await device.transact(["analyses"], "readonly", (tx) =>
+        tx.keys("analyses"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("leaves the evidence of another setup alone while there is room", async () => {
+    const device = openDevice();
+    const limits = { maxGames: 10, maxReviews: 2, maxEvidenceBytes: 1e6 };
+    const library = createLibrary({ device, limits });
+    await importAndReview(library, E4);
+    await fileUnderAnotherSetup(device);
+    const keys = () =>
+      device.transact(["analyses"], "readonly", (tx) => tx.keys("analyses"));
+    const [foreign] = await keys();
+    // Another tab may still run the version that can use it.
+    await importAndReview(library, D4);
+    expect(await keys()).toContain(foreign);
+    await importAndReview(library, C4);
+    expect(await keys()).not.toContain(foreign);
+    expect(await usage(library)).toMatchObject({ reviews: 2 });
+  });
+
+  it("discards damaged evidence, says so once, and accepts a fresh analysis", async () => {
+    const device = openDevice();
+    const library = createLibrary({ device });
+    const { game, id } = await importAndReview(library, E4);
     await tamper(device, async (tx) => {
       const [analysis] = (await tx.getAll("analyses")) as {
         evidence: string;
@@ -286,7 +393,7 @@ describe("reusing engine evidence", () => {
     expect(await lookup(library, id, E4)).toEqual({ status: "damaged" });
     expect(await lookup(library, id, E4)).toEqual({ status: "none" });
     await library.saveReview({
-      gameId: id,
+      game,
       parsed: E4.game,
       review: E4.review,
     });
@@ -339,11 +446,24 @@ describe("reusing engine evidence", () => {
     if (analysis) analysis.engine = { name: "Something else" };
     expect(
       await library.saveReview({
-        gameId: game.id,
+        game,
         parsed: E4.game,
         review: foreign,
       }),
     ).toEqual({ status: "not-saved", reason: "incompatible" });
+    expect(await lookup(library, game.id, E4)).toEqual({ status: "none" });
+  });
+
+  it("does not store a review that lacks a double check, and says why", async () => {
+    const library = createLibrary();
+    const { game } = await library.importGame(payload(E4.game.pgn));
+    expect(
+      await library.saveReview({
+        game,
+        parsed: E4.game,
+        review: withFailedConfirmation(E4.review),
+      }),
+    ).toEqual({ status: "not-saved", reason: "unconfirmed" });
     expect(await lookup(library, game.id, E4)).toEqual({ status: "none" });
   });
 
@@ -353,7 +473,7 @@ describe("reusing engine evidence", () => {
     await library.removeGame(game.id);
     expect(
       await library.saveReview({
-        gameId: game.id,
+        game,
         parsed: E4.game,
         review: E4.review,
       }),
@@ -378,65 +498,277 @@ describe("reusing engine evidence", () => {
   });
 });
 
+describe("a device that stops answering", () => {
+  /** What a later release does in another tab: this one loses its connection. */
+  async function newerReleaseOpens(factory: IDBFactory) {
+    const newer = openIndexedDbStorage({
+      factory,
+      migrations: [...LIBRARY_MIGRATIONS, () => undefined],
+    });
+    cleanup.push(() => newer.close());
+    await newer.transact(["games"], "readonly", (tx) => tx.keys("games"));
+    return newer;
+  }
+
+  async function openedThenLost() {
+    const factory = new IDBFactory();
+    const library = createLibrary({ device: openDevice(factory) });
+    const kept = await importAndReview(library, E4);
+    const { game } = await library.importGame(payload(D4.game.pgn));
+    const removed = await library.removeGame(
+      (await importAndReview(library, C4)).id,
+    );
+    const newer = await newerReleaseOpens(factory);
+    const stored = () =>
+      newer.transact(["games", "analyses", "practice"], "readonly", (tx) =>
+        Promise.all([
+          tx.getAll("games") as Promise<SavedGame[]>,
+          tx.keys("analyses"),
+          tx.keys("practice"),
+        ]),
+      );
+    return { game, kept, library, removed: removed!, stored };
+  }
+
+  it("refuses every change instead of pretending that it happened", async () => {
+    const { kept, library, stored } = await openedThenLost();
+    const before = await stored();
+    const changes: Record<string, () => Promise<unknown>> = {
+      favorite: () => library.setFavorite(kept.id, true),
+      side: () => library.setPlayerColor(kept.id, "black"),
+      remove: () => library.removeGame(kept.id),
+      "clear all": () => library.clearAll(),
+      "free space": () => library.clearEvidence(),
+      practice: () =>
+        library.recordPractice({
+          gameId: kept.id,
+          side: "white",
+          outcomes: { 1: { status: "solved", attempts: 1 } },
+        }),
+    };
+    for (const [name, change] of Object.entries(changes)) {
+      await expect(change(), name).rejects.toBeInstanceOf(
+        StorageUnavailableError,
+      );
+    }
+    expect(await stored()).toEqual(before);
+  });
+
+  it("puts a removed game back into this tab if need be", async () => {
+    const { library, removed } = await openedThenLost();
+    expect(await library.restoreGame(removed)).toBe("tab");
+    const [entry] = (await library.listGames()).entries;
+    expect(entry).toMatchObject({ home: "tab" });
+    expect(await lookup(library, entry.game.id, C4)).toMatchObject({
+      status: "ready",
+    });
+  });
+
+  it("never mistakes a game out of reach for one that is gone", async () => {
+    const { kept, library } = await openedThenLost();
+    expect(await library.getGame(kept.id)).toEqual({ status: "unavailable" });
+    expect(
+      await library.loadReview({ game: kept.game, parsed: E4.game }),
+    ).toEqual({ status: "unavailable" });
+  });
+
+  it("keeps a finished analysis, and its game, for as long as the tab lives", async () => {
+    const { game, library } = await openedThenLost();
+    expect(
+      await library.saveReview({ game, parsed: D4.game, review: D4.review }),
+    ).toEqual({ status: "tab-only", reason: "unavailable" });
+    expect(await library.getGame(game.id)).toMatchObject({ home: "tab" });
+    expect(await lookup(library, game.id, D4)).toMatchObject({
+      status: "ready",
+    });
+    // What is only here can still be worked with here.
+    await library.setFavorite(game.id, true);
+    expect(
+      await library.recordPractice({
+        gameId: game.id,
+        side: "white",
+        outcomes: { 1: { status: "solved", attempts: 1 } },
+      }),
+    ).toBe("tab");
+    expect((await library.listGames()).entries).toMatchObject([
+      { home: "tab", game: { id: game.id, favorite: true } },
+    ]);
+  });
+
+  it("recovers by itself after a single fault", async () => {
+    const { device, faults } = unreliableStorage(openDevice());
+    const library = createLibrary({ device });
+    const { id } = await importAndReview(library, E4);
+    faults.left = 1;
+    await expect(library.setFavorite(id, true)).rejects.toBeInstanceOf(
+      StorageUnavailableError,
+    );
+    await library.setFavorite(id, true);
+    faults.left = 1;
+    await expect(library.clearAll()).rejects.toBeInstanceOf(
+      StorageUnavailableError,
+    );
+    expect(await library.getGame(id)).toMatchObject({
+      status: "found",
+      game: { favorite: true },
+    });
+  });
+
+  it("brings a review home that finished while the device was out of reach", async () => {
+    const { device, faults } = unreliableStorage(openDevice());
+    const library = createLibrary({ device });
+    const { game } = await library.importGame(payload(E4.game.pgn));
+    faults.left = 1;
+    await library.saveReview({ game, parsed: E4.game, review: E4.review });
+    expect(await library.settleGame(game.id)).toMatchObject({
+      home: "device",
+      game: { id: game.id, review: { analysisKey: expect.any(String) } },
+    });
+    const later = createLibrary({ device });
+    expect(await lookup(later, game.id, E4)).toMatchObject({ status: "ready" });
+  });
+
+  it("does not leave a copy behind when the game is removed", async () => {
+    const { device, faults } = unreliableStorage(openDevice());
+    const library = createLibrary({ device });
+    const { game } = await library.importGame(payload(E4.game.pgn));
+    faults.left = 1;
+    await library.saveReview({ game, parsed: E4.game, review: E4.review });
+    await library.removeGame(game.id);
+    expect(await library.getGame(game.id)).toEqual({ status: "missing" });
+  });
+});
+
 describe("a full browser", () => {
-  /** Real storage that starts refusing writes once its budget is used. */
+  /**
+   * Real storage that refuses to write beyond its budget. Like Chromium, it
+   * counts what was stored before the transaction, so deleting something makes
+   * no room for what is written along with it.
+   */
   function limitedDevice(budget: { bytes: number }): LibraryStorage {
     const device = openDevice();
     return {
       ...device,
-      transact: (stores, mode, work) =>
-        device.transact(stores, mode, (tx) =>
+      transact: async (stores, mode, work) => {
+        let used = await storedBytes(device);
+        return device.transact(stores, mode, (tx) =>
           work({
             ...tx,
             put: async (store, record) => {
-              await tx.put(store, record);
-              let used = 0;
-              for (const name of stores) {
-                used += JSON.stringify(await tx.getAll(name)).length;
-              }
+              used += JSON.stringify(record).length;
               if (used > budget.bytes) {
                 throw new DOMException("full", "QuotaExceededError");
               }
+              await tx.put(store, record);
             },
           }),
-        ),
+        );
+      },
     };
   }
+  const storedBytes = (device: LibraryStorage) =>
+    device.transact(["games", "analyses"], "readonly", async (tx) => {
+      const records = [
+        ...(await tx.getAll("games")),
+        ...(await tx.getAll("analyses")),
+      ];
+      return records.reduce<number>(
+        (total, record) => total + JSON.stringify(record).length,
+        0,
+      );
+    });
+  const unlimited = () => ({ bytes: Number.POSITIVE_INFINITY });
 
   it("frees older evidence and tries again", async () => {
-    const budget = { bytes: Number.POSITIVE_INFINITY };
+    const budget = unlimited();
     const device = limitedDevice(budget);
     const library = createLibrary({ device });
     const first = await importAndReview(library, E4);
     const { game } = await library.importGame(payload(D4.game.pgn));
-    const used = await device.transact(
-      ["games", "analyses"],
-      "readonly",
-      async (tx) =>
-        JSON.stringify([await tx.getAll("games"), await tx.getAll("analyses")])
-          .length,
-    );
-    budget.bytes = used + 800;
+    // Room for the numbers, but not for the evidence unless other evidence goes.
+    budget.bytes = (await storedBytes(device)) + 1_500;
     expect(
-      await library.saveReview({
-        gameId: game.id,
-        parsed: D4.game,
-        review: D4.review,
-      }),
+      await library.saveReview({ game, parsed: D4.game, review: D4.review }),
     ).toEqual({ status: "saved" });
     expect(await lookup(library, first.id, E4)).toMatchObject({
       status: "evicted",
     });
+    expect(await usage(library)).toMatchObject({ games: 2, reviews: 1 });
+  });
+
+  it("makes room for another game too", async () => {
+    const budget = unlimited();
+    const device = limitedDevice(budget);
+    const library = createLibrary({ device });
+    await importAndReview(library, E4);
+    budget.bytes = await storedBytes(device);
+    expect(await library.importGame(payload(D4.game.pgn))).toMatchObject({
+      status: "added",
+      home: "device",
+    });
+  });
+
+  it("can always be asked to give up engine evidence", async () => {
+    const budget = unlimited();
+    const library = createLibrary({ device: limitedDevice(budget) });
+    const { id } = await importAndReview(library, E4);
+    budget.bytes = 0;
+    await library.clearEvidence();
+    expect(await usage(library)).toMatchObject({
+      reviews: 0,
+      evidenceBytes: 0,
+    });
+    expect(await lookup(library, id, E4)).toMatchObject({ status: "evicted" });
+  });
+
+  it("stops giving up reviews once that has not helped", async () => {
+    const budget = unlimited();
+    const library = createLibrary({ device: limitedDevice(budget) });
+    for (const move of ["e4", "d4", "c4", "f4", "g3", "b3", "Nf3", "Nc3"]) {
+      await importAndReview(
+        library,
+        scriptedReview(tagged("Alice", `1. ${move} e5 *`), SCRIPT),
+      );
+    }
+    // Something else fills the disk, so nothing Chessed gives up is enough.
+    budget.bytes = 0;
+    const left: number[] = [];
+    for (const move of ["a3", "a4", "h3", "h4"]) {
+      const pgn = tagged("Alice", `1. ${move} e5 *`);
+      expect(await library.importGame(payload(pgn))).toMatchObject({
+        home: "tab",
+        tabReason: "quota",
+      });
+      left.push((await usage(library)).reviews);
+    }
+    expect(left[0]).toBeGreaterThan(4);
+    expect(new Set(left).size).toBe(1);
+  });
+
+  it("still shows a saved review when only its headline numbers are stale", async () => {
+    const budget = unlimited();
+    const device = limitedDevice(budget);
+    const library = createLibrary({ device });
+    const { id } = await importAndReview(library, E4);
+    await tamper(device, async (tx) => {
+      const [game] = (await tx.getAll("games")) as SavedGame[];
+      await tx.put("games", {
+        ...game,
+        review: { ...game.review, summaryVersion: "an older one" },
+      });
+    });
+    budget.bytes = 0;
+    expect(await lookup(library, id, E4)).toMatchObject({ status: "ready" });
   });
 
   it("keeps working in this tab when nothing can be freed", async () => {
-    const budget = { bytes: Number.POSITIVE_INFINITY };
+    const budget = unlimited();
     const library = createLibrary({ device: limitedDevice(budget) });
     const { game } = await library.importGame(payload(E4.game.pgn));
     budget.bytes = 0;
     expect(
       await library.saveReview({
-        gameId: game.id,
+        game,
         parsed: E4.game,
         review: E4.review,
       }),
@@ -450,8 +782,28 @@ describe("a full browser", () => {
     });
   });
 
+  it("still keeps the numbers of a review that does not fit", async () => {
+    const budget = unlimited();
+    const device = limitedDevice(budget);
+    const library = createLibrary({ device });
+    const { game } = await library.importGame(payload(E4.game.pgn));
+    // A game grows by about 500 characters, its evidence takes 2,000.
+    budget.bytes = (await storedBytes(device)) + 1_500;
+    expect(
+      await library.saveReview({ game, parsed: E4.game, review: E4.review }),
+    ).toEqual({ status: "tab-only", reason: "quota" });
+    const reloaded = createLibrary({ device });
+    expect(await reloaded.getGame(game.id)).toMatchObject({
+      home: "device",
+      game: { review: { white: { accuracy: expect.any(Number) } } },
+    });
+    expect(await lookup(reloaded, game.id, E4)).toMatchObject({
+      status: "evicted",
+    });
+  });
+
   it("reports a refused change instead of pretending it was saved", async () => {
-    const budget = { bytes: Number.POSITIVE_INFINITY };
+    const budget = unlimited();
     const library = createLibrary({ device: limitedDevice(budget) });
     const { game } = await library.importGame(payload(E4.game.pgn));
     budget.bytes = 0;
@@ -549,6 +901,46 @@ describe("damaged games", () => {
       game: { id: game.id, white: { name: "Alice" } },
     });
     expect(await library.listGames()).toMatchObject({ unreadable: [] });
+  });
+
+  it("keeps everything in a damaged record that can still be read", async () => {
+    const device = openDevice();
+    const library = createLibrary({ device });
+    const { id } = await importAndReview(library, E4);
+    await library.setFavorite(id, true);
+    await library.setPlayerColor(id, "black");
+    const before = await library.getGame(id);
+    await tamper(device, async (tx) => {
+      const game = (await tx.get("games", id)) as SavedGame;
+      await tx.put("games", { ...game, timeClass: "hourglass", plyCount: "2" });
+    });
+    const after = await library.getGame(id);
+    expect(after).toEqual({
+      ...before,
+      game: before.status === "found" && { ...before.game, timeClass: null },
+    });
+  });
+
+  it("keeps the practice results in a damaged record that can still be read", async () => {
+    const device = openDevice();
+    const library = createLibrary({ device });
+    const { game } = await library.importGame(payload(E4.game.pgn));
+    await library.recordPractice({
+      gameId: game.id,
+      side: "white",
+      outcomes: { 1: { status: "solved", attempts: 1 } },
+    });
+    await tamper(device, async (tx) => {
+      const key = `${game.id}:white`;
+      const record = (await tx.get("practice", key)) as SavedPractice;
+      await tx.put("practice", {
+        ...record,
+        outcomes: { ...record.outcomes, 3: { status: "dreamt", attempts: 1 } },
+      });
+    });
+    expect(await library.getPractice(game.id, "white")).toMatchObject({
+      outcomes: { 1: { status: "solved", attempts: 1 } },
+    });
   });
 
   it("lists the rest and reports a record that cannot be rebuilt", async () => {
@@ -656,7 +1048,7 @@ describe("several tabs", () => {
       }),
     );
     await here.saveReview({
-      gameId: game.id,
+      game,
       parsed: E4.game,
       review: E4.review,
     });

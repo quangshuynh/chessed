@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fetchChessComPlayerProfile, fetchRecentChessComGames } from "./client";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("fetchChessComPlayerProfile", () => {
   it("normalizes only the public identity fields Chessed uses", async () => {
@@ -103,6 +106,43 @@ describe("fetchRecentChessComGames", () => {
     });
     await expect(fetchRecentChessComGames("alice")).rejects.toMatchObject({
       statusCode: 500,
+    });
+  });
+
+  it("does not wait forever for an answer that never comes", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    timeout.mockReturnValue(limit.signal);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, { signal }: RequestInit) =>
+          new Promise((_, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      ),
+    );
+    const games = fetchRecentChessComGames("alice");
+    limit.abort(new DOMException("Too late", "TimeoutError"));
+    await expect(games).rejects.toMatchObject({
+      name: "ChessComServiceError",
+      message: "Chess.com is not answering right now. Try again in a minute.",
+      statusCode: 504,
+    });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+  });
+
+  it.each([
+    ["no connection", () => Promise.reject(new TypeError("fetch failed"))],
+    [
+      "an answer that is not data",
+      () => Promise.resolve(new Response("<html>Maintenance</html>")),
+    ],
+  ])("reports %s as an outage", async (_, answer) => {
+    vi.stubGlobal("fetch", vi.fn(answer));
+    await expect(fetchRecentChessComGames("alice")).rejects.toMatchObject({
+      name: "ChessComServiceError",
+      statusCode: 504,
     });
   });
 

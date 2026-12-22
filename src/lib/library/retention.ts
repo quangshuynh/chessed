@@ -6,8 +6,9 @@ export interface LibraryLimits {
 }
 
 /**
- * Evidence for a long game measures about 100 KB, so both review limits meet
- * at roughly the same point and stay far below any current browser's quota.
+ * Evidence for a long game measures about 100 KB, so 300 of them come to some
+ * 30 MB. The byte limit is for libraries full of unusually long ones, and is
+ * still far below any current browser's quota.
  */
 export const LIBRARY_LIMITS: LibraryLimits = {
   maxGames: 1_000,
@@ -21,12 +22,19 @@ export interface StoredEvidence {
   /** When a game using this evidence was last opened. */
   lastUsedAt: string;
   favorite: boolean;
+  /** False once it comes from another engine setup than today's. */
+  usable: boolean;
+}
+
+/** A favorite keeps its review, but only for as long as it can be shown. */
+export function isExpendable({ favorite, usable }: StoredEvidence): boolean {
+  return !usable || !favorite;
 }
 
 /**
  * Chooses which stored evidence to drop so new evidence fits. Evidence can be
- * recomputed and games cannot, so only evidence is ever given up: the least
- * recently opened first, and never a favorite's.
+ * recomputed and games cannot, so only evidence is ever given up: first what
+ * nothing can be shown from, then the least recently opened.
  */
 export function planEviction(input: {
   stored: readonly StoredEvidence[];
@@ -47,8 +55,12 @@ export function planEviction(input: {
 
   const evict: string[] = [];
   const candidates = input.stored
-    .filter((evidence) => !evidence.favorite)
-    .sort((left, right) => left.lastUsedAt.localeCompare(right.lastUsedAt));
+    .filter(isExpendable)
+    .sort(
+      (left, right) =>
+        Number(left.usable) - Number(right.usable) ||
+        left.lastUsedAt.localeCompare(right.lastUsedAt),
+    );
   for (const candidate of candidates) {
     if (satisfied()) break;
     evict.push(candidate.key);

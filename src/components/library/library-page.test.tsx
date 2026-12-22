@@ -14,8 +14,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GameLibrary } from "@/lib/library/game-library";
 import { createMemoryStorage } from "@/lib/library/memory-storage";
+import {
+  readReviewSession,
+  saveReviewSession,
+} from "@/lib/review/session-store";
 import { updatePreferences } from "@/lib/settings/preferences";
-import { brokenStorage } from "@/test-support/broken-storage";
+import {
+  brokenStorage,
+  unreliableStorage,
+} from "@/test-support/broken-storage";
 import { cp, scriptedReview } from "@/test-support/review-fixtures";
 
 import { LibraryPage } from "./library-page";
@@ -80,7 +87,7 @@ function pgnOf({
   return `[White "${white}"]\n[Black "${black}"]\n[WhiteElo "1412"]\n[Date "${date}"]\n[Result "${result}"]\n[TimeControl "${control}"]\n\n${moves} ${result}`;
 }
 
-async function add(library: GameLibrary, options: Import = {}) {
+async function addGame(library: GameLibrary, options: Import = {}) {
   const { searched, white = "Alice", black = "Bob" } = options;
   const { game } = await library.importGame({
     source: searched ? "chesscom" : "manual-pgn",
@@ -90,15 +97,19 @@ async function add(library: GameLibrary, options: Import = {}) {
       ? { id: "1", requestedUsername: searched, white, black }
       : undefined,
   });
-  return game.id;
+  return game;
+}
+
+async function add(library: GameLibrary, options: Import = {}) {
+  return (await addGame(library, options)).id;
 }
 
 async function addReviewed(library: GameLibrary, details: Import = {}) {
   const options = { ...details, moves: REVIEWED_MOVES };
-  const id = await add(library, options);
+  const game = await addGame(library, options);
   const { game: parsed, review } = scriptedReview(pgnOf(options), EVIDENCE);
-  await library.saveReview({ gameId: id, parsed, review });
-  return id;
+  await library.saveReview({ game, parsed, review });
+  return game.id;
 }
 
 /** Every import and change happens one minute after the one before. */
@@ -356,6 +367,54 @@ describe("library page", () => {
     ).toBeTruthy();
   });
 
+  it("also removes what this tab remembers of the game", async () => {
+    const library = createLibrary();
+    const id = await add(library);
+    const session = {
+      source: "manual-pgn" as const,
+      pgn: pgnOf({}),
+      createdAt: "2026-10-05T12:00:00.000Z",
+    };
+    saveReviewSession(id, session);
+    await open(library);
+    await press("Remove Alice vs Bob");
+    // Otherwise the Back button would bring the game back.
+    expect(readReviewSession(id)).toBeUndefined();
+    await press("Undo");
+    expect(readReviewSession(id)).toEqual(session);
+  });
+
+  it("says so when the device did not take a change", async () => {
+    const { device, faults } = unreliableStorage();
+    const library = createLibrary(device);
+    await add(library);
+    await open(library);
+    for (const [name, problem] of [
+      ["Favorite Alice vs Bob", /could not be changed/],
+      ["Remove Alice vs Bob", /could not be removed/],
+    ] as const) {
+      faults.left = 1;
+      await press(name);
+      expect(screen.getByRole("alert").textContent).toMatch(problem);
+      expect(names()).toEqual(["Alice vs Bob"]);
+    }
+  });
+
+  it("does not lose a removed game if the device refuses it back", async () => {
+    const { device, faults } = unreliableStorage();
+    const library = createLibrary(device);
+    const id = await add(library);
+    await open(library);
+    await press("Remove Alice vs Bob");
+    faults.left = Number.POSITIVE_INFINITY;
+    await press("Undo");
+    expect(names()).toEqual(["Alice vs Bob"]);
+    expect(rows()[0].textContent).toMatch(/this tab only/);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    // Even a reload can still open it from here.
+    expect(readReviewSession(id)).toMatchObject({ pgn: pgnOf({}) });
+  });
+
   it("offers to remove records that can no longer be read", async () => {
     const storage = createMemoryStorage();
     const library = createLibrary(storage);
@@ -385,7 +444,9 @@ describe("library page", () => {
     const library = createLibrary(null);
     await add(library);
     await open(library);
-    expect(await screen.findByText(/until you close this tab/i)).toBeTruthy();
+    expect(
+      await screen.findByText(/until you reload or close this tab/i),
+    ).toBeTruthy();
     expect(names()).toEqual(["Alice vs Bob"]);
     expect(rows()[0].textContent).toMatch(/this tab only/i);
 

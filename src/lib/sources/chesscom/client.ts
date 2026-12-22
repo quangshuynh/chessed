@@ -6,6 +6,7 @@ import type {
 
 const CHESS_COM_BASE_URL = "https://api.chess.com/pub";
 const USERNAME_PATTERN = /^[A-Za-z0-9_-]{2,25}$/;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 interface ChessComApiPlayer {
   username?: string;
@@ -61,30 +62,36 @@ function ensureValidUsername(username: string): string {
   return normalized;
 }
 
+function notAnswering(statusCode: number): ChessComServiceError {
+  return new ChessComServiceError(
+    "Chess.com is not answering right now. Try again in a minute.",
+    statusCode,
+  );
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": "chessed-open-source-app",
-      Accept: "application/json",
-    },
-    next: { revalidate: 60 },
-  });
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new ChessComServiceError(
-        "Chess.com has no player with that name.",
-        404,
-      );
-    }
-
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        "User-Agent": "chessed-open-source-app",
+        Accept: "application/json",
+      },
+      next: { revalidate: 60 },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.ok) return (await response.json()) as T;
+  } catch {
+    // No connection, no answer in time, or something other than data.
+    throw notAnswering(504);
+  }
+  if (response.status === 404) {
     throw new ChessComServiceError(
-      "Chess.com is not answering right now. Try again in a minute.",
-      response.status,
+      "Chess.com has no player with that name.",
+      404,
     );
   }
-
-  return (await response.json()) as T;
+  throw notAnswering(response.status);
 }
 
 function mapGame(

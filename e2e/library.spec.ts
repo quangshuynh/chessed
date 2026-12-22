@@ -1,10 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   analyze,
   engineRequests,
   importPgn,
   LONG_PGN,
+  MEDIUM_PGN,
   OPERA_PGN,
   openReview,
   stockfishWorkerCount,
@@ -143,42 +144,134 @@ test("another tab's review arrives without a second analysis", async ({
   await expect(there.getByRole("link", { name: OPERA_GAME })).toBeVisible();
 });
 
-test("a full disk costs the saving, never the review", async ({ page }) => {
+/** Leaves the browser this much room for Chessed. */
+async function limitStorage(page: Page, bytes: number): Promise<void> {
   await page.goto("/");
   await page.waitForTimeout(500);
-  // Room for the game, but not for what the engine finds.
-  const origin = new URL(page.url()).origin;
   const usage = await page.evaluate(
     async () => (await navigator.storage.estimate()).usage ?? 0,
   );
   const session = await page.context().newCDPSession(page);
   await session.send("Storage.overrideQuotaForOrigin", {
-    origin,
-    quotaSize: usage + 12_000,
+    origin: new URL(page.url()).origin,
+    quotaSize: usage + bytes,
   });
+}
 
+/** Lets another database use up the room until the browser refuses it more. */
+async function fillStorage(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const add = (junk: string) =>
+      new Promise<boolean>((resolve, reject) => {
+        const opening = indexedDB.open("filler", 1);
+        opening.onerror = () => reject(opening.error);
+        opening.onupgradeneeded = () =>
+          opening.result.createObjectStore("junk", { autoIncrement: true });
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const transaction = database.transaction("junk", "readwrite");
+          transaction.objectStore("junk").add(junk);
+          const end = (added: boolean) => {
+            database.close();
+            window.setTimeout(resolve, 100, added);
+          };
+          transaction.oncomplete = () => end(true);
+          transaction.onabort = () => end(false);
+        };
+      });
+    const junk = () =>
+      Array.from({ length: 2_000 }, () =>
+        Math.random().toString(36).slice(2, 12),
+      ).join("");
+    while (await add(junk()));
+  });
+}
+
+/** Makes the engine data of the only game as large as that of many. */
+async function inflateEvidence(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const opening = indexedDB.open("chessed");
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const transaction = database.transaction("analyses", "readwrite");
+          const cursor = transaction.objectStore("analyses").openCursor();
+          cursor.onsuccess = () => {
+            const evidence = Array.from({ length: 25_000 }, () =>
+              Math.random().toString(36).slice(2, 12),
+            ).join("");
+            cursor.result?.update({ ...cursor.result.value, evidence });
+          };
+          transaction.onabort = () => reject(transaction.error);
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+        };
+      }),
+  );
+}
+
+test("a full disk makes room by giving up other engine data", async ({
+  page,
+}) => {
+  await limitStorage(page, 600_000);
   await openReview(page, OPERA_PGN);
-  await expect(page.getByText(/^Kept in this tab only/)).toHaveCount(0);
+  await analyze(page);
+  await expect(page.getByText("Saved on this device.")).toBeVisible();
+  await inflateEvidence(page);
+  await openReview(page, MEDIUM_PGN);
+  await fillStorage(page);
+  await analyze(page);
+  await expect(page.getByText("Saved on this device.")).toBeVisible();
+
+  await page.goto("/library");
+  const row = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: OPERA_GAME }) });
+  await expect(row).toContainText("Engine data removed to save space.");
+  await expect(row).toContainText(/\d+\.\d%/);
+
+  // Nothing about a full disk may stand in the way of clearing it.
+  await fillStorage(page);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: /^Remove \d+ KB$/ }).click();
+  await expect(page.getByText("Analysis data was removed.")).toBeFocused();
+  await page.goto("/library");
+  await row.getByRole("button", { name: /^Remove / }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test("a full disk costs the saving, never the review", async ({ page }) => {
+  // Room for the game, but not for what the engine finds.
+  await limitStorage(page, 12_000);
+  await openReview(page, OPERA_PGN);
+  await expect(page.getByText(/^Kept until you reload/)).toHaveCount(0);
   await analyze(page);
   await expect(
     page.getByText(
-      "Kept in this tab only: the browser has no storage space left for Chessed.",
+      "Kept until you reload or close this tab: the browser has no storage space left for Chessed.",
     ),
   ).toBeVisible();
   await expect(page.locator("[data-accuracy-color=white]")).toContainText(
     /\d+\.\d%/,
   );
 
-  // Until the tab closes, the review is as good as saved.
+  // Until then, the review is as good as saved.
   const requests = engineRequests(page);
   await page.getByRole("link", { name: "Library" }).click();
   await page.getByRole("link", { name: OPERA_GAME }).click();
   await expect(page.getByText(/The engine did not run again\.$/)).toBeVisible();
   expect(requests).toEqual([]);
 
-  // Afterwards the game is still there, and says what it is missing.
+  // Afterwards the game and its numbers are still there, and it says what is
+  // missing.
   await page.goto("/library");
-  await expect(page.getByRole("listitem")).toContainText("Not analyzed yet");
+  const row = page.getByRole("listitem");
+  await expect(row).toContainText("Engine data removed to save space.");
+  await expect(row).toContainText(/\d+\.\d%/);
 });
 
 test("a browser without storage still reviews games", async ({ page }) => {
@@ -189,7 +282,7 @@ test("a browser without storage still reviews games", async ({ page }) => {
   await analyze(page);
   await expect(
     page.getByText(
-      "Kept in this tab only: Chessed cannot store anything in this browser right now.",
+      "Kept until you reload or close this tab: Chessed cannot store anything in this browser right now.",
     ),
   ).toBeVisible();
   await page.getByRole("link", { name: "Library" }).click();

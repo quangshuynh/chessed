@@ -317,6 +317,55 @@ describe("whole-game review orchestration", () => {
       status: "unavailable",
       reason: "Error",
     });
+    const confirmations = analyzePosition.mock.calls.filter(
+      ([request]) => request.limit?.value === 16,
+    );
+    expect(confirmations).toHaveLength(2);
+  });
+
+  it("confirms a Great with the engine that replaces a failed one", async () => {
+    const game = parsePgnToReviewGame("1. e4");
+    let failures = 1;
+    const analyzePosition = vi.fn(async (request: PositionAnalysisRequest) => {
+      if (request.limit?.value === 16 && failures-- > 0) {
+        throw new Error("The engine crashed.");
+      }
+      const root = request.fen === game.positions[0];
+      const line = (rank: number, moveUci: string, value: number) => ({
+        rank,
+        moveUci,
+        evaluation: cp(value),
+        principalVariationUci: [moveUci],
+      });
+      return {
+        ...positionAnalysis({
+          request,
+          evaluation: cp(66),
+          bestMoveUci: root ? "e2e4" : null,
+        }),
+        candidates: root
+          ? [line(1, "e2e4", 66), line(2, "d2d4", 0)].slice(
+              0,
+              request.candidateCount ?? 1,
+            )
+          : [],
+      };
+    });
+    const progress = vi.fn();
+    const review = await reviewGame({
+      game,
+      analyzer: { analyzePosition, dispose: vi.fn() },
+      onProgress: progress,
+    });
+    expect(review.moves[0].specialClassification?.classification).toBe("great");
+    expect(review.moves[0].analysisBefore?.greatConfirmation?.status).toBe(
+      "confirmed",
+    );
+    expect(progress.mock.calls.at(-1)?.[0]).toEqual({
+      phase: "confirmation",
+      completedPositions: 4,
+      totalPositions: 4,
+    });
   });
 
   it("uses changed confirmation ordering instead of stale depth-12 evidence", async () => {

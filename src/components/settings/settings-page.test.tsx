@@ -17,7 +17,10 @@ import {
   saveReviewSession,
 } from "@/lib/review/session-store";
 import { readPreferences, updatePreferences } from "@/lib/settings/preferences";
-import { brokenStorage } from "@/test-support/broken-storage";
+import {
+  brokenStorage,
+  unreliableStorage,
+} from "@/test-support/broken-storage";
 import { cp, scriptedReview } from "@/test-support/review-fixtures";
 
 import { SettingsPage } from "./settings-page";
@@ -55,7 +58,7 @@ async function fill(library: GameLibrary) {
     cp(30),
     cp(30),
   ]);
-  await library.saveReview({ gameId: game.id, parsed, review });
+  await library.saveReview({ game, parsed, review });
   await library.importGame({ ...PAYLOAD, pgn: "1. d4 d5" });
   return library;
 }
@@ -101,7 +104,7 @@ describe("choices", () => {
     updatePreferences({ saveGames: false });
     await open(await fill(createLibrary()));
     expect(
-      screen.getByText(/gone when you close this tab/).textContent,
+      screen.getByText(/gone once you reload or close this tab/).textContent,
     ).toMatch(/Games saved earlier stay/);
     // They are still counted, because they are still there.
     expect(listed("Games")).toBe("2 of 1,000");
@@ -215,17 +218,16 @@ describe("removing everything", () => {
   });
 
   it("says so when it did not work", async () => {
-    const device = createMemoryStorage();
+    const { device, faults } = unreliableStorage();
     const library = await fill(createLibrary(device));
     await open(library);
-    vi.spyOn(device, "transact").mockImplementation(async () => {
-      throw new Error("disk failure");
-    });
     await press("Remove all games");
+    faults.left = 1;
     await press("Remove 2 games");
     expect(screen.getByRole("alert").textContent).toMatch(
       /could not be removed/,
     );
+    expect(await gameCount(library)).toBe(2);
   });
 });
 

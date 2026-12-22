@@ -27,6 +27,7 @@ import type {
   EngineFactory,
 } from "@/lib/review/interfaces";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
+import { brokenStorage } from "@/test-support/broken-storage";
 
 import { ReviewPage } from "./review-page";
 
@@ -559,7 +560,7 @@ describe("review-page analysis workflow", () => {
     render(
       <ReviewPage
         sessionId="unknown"
-        library={new GameLibrary({ device: null })}
+        library={new GameLibrary({ device: brokenStorage() })}
         sessionReader={() => undefined}
       />,
     );

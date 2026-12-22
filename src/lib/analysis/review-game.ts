@@ -4,7 +4,12 @@ import {
   type GameAnalysisProgress,
 } from "@/lib/analysis/game";
 import type { ParsedReviewGame } from "@/lib/chess/types";
-import type { AnalysisLimit, EngineAnalyzer } from "@/lib/review/interfaces";
+import type {
+  AnalysisLimit,
+  EngineAnalyzer,
+  PositionAnalysis,
+  PositionAnalysisRequest,
+} from "@/lib/review/interfaces";
 import {
   buildWholeGameReview,
   type WholeGameReview,
@@ -20,6 +25,19 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 
 function errorReason(error: unknown): string {
   return error instanceof Error ? error.name : "analysis-error";
+}
+
+/** A failed engine is replaced for the next search, so ask once more. */
+async function analyzeWithRetry(
+  analyzer: EngineAnalyzer,
+  request: PositionAnalysisRequest,
+): Promise<PositionAnalysis> {
+  try {
+    return await analyzer.analyzePosition(request);
+  } catch (error) {
+    if (isAbort(error, request.signal)) throw error;
+    return analyzer.analyzePosition(request);
+  }
 }
 
 /** Analyze and review a complete parsed game. Analyzer ownership stays with the caller. */
@@ -102,7 +120,7 @@ export async function reviewGame(input: {
       value: REVIEW_SEARCH_PLAN.confirmation.depth,
     };
     try {
-      const confirmed = await input.analyzer.analyzePosition({
+      const confirmed = await analyzeWithRetry(input.analyzer, {
         fen: move.fenBefore,
         limit: requested,
         candidateCount: REVIEW_SEARCH_PLAN.confirmation.candidates,

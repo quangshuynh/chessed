@@ -13,6 +13,7 @@ const evidence = (
   bytes: 100,
   lastUsedAt: `2026-10-${String(day).padStart(2, "0")}T00:00:00.000Z`,
   favorite: false,
+  usable: true,
   ...extra,
 });
 
@@ -62,6 +63,20 @@ describe("evidence retention", () => {
         limits: LIMITS,
       }),
     ).toEqual({ fits: true, evict: ["b"] });
+  });
+
+  it("starts with evidence that nothing can be shown from any more", () => {
+    expect(
+      planEviction({
+        stored: [
+          evidence("oldest", 1),
+          evidence("outdated", 8, { usable: false }),
+          evidence("outdated-favorite", 9, { usable: false, favorite: true }),
+        ],
+        incomingBytes: 900,
+        limits: LIMITS,
+      }),
+    ).toEqual({ fits: true, evict: ["outdated", "outdated-favorite"] });
   });
 
   it("removes nothing when even that would not be enough", () => {

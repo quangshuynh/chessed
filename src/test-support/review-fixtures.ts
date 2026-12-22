@@ -15,6 +15,7 @@ import type {
   EngineCandidate,
   EngineEvaluation,
   GamePositionAnalysis,
+  GreatConfirmation,
 } from "@/lib/review/interfaces";
 
 /** White-relative centipawns, exactly like the engine adapter reports them. */
@@ -130,4 +131,32 @@ export function scriptedReview(
     return scriptedPosition(game, index, entry);
   });
   return { game, positions, review: buildWholeGameReview({ game, positions }) };
+}
+
+export const FAILED_CONFIRMATION: GreatConfirmation = {
+  status: "unavailable",
+  purpose: "great-boundary",
+  requested: { kind: "depth", value: REVIEW_SEARCH_PLAN.confirmation.depth },
+  reason: "EngineAnalysisError",
+};
+
+/** The same review after the engine failed to double-check its first move. */
+export function withFailedConfirmation(
+  review: WholeGameReview,
+): WholeGameReview {
+  const { startingPosition } = review;
+  if (startingPosition?.status !== "analyzed") {
+    throw new Error("The first position needs engine evidence.");
+  }
+  const analysis = {
+    ...startingPosition.analysis,
+    greatConfirmation: FAILED_CONFIRMATION,
+  };
+  return {
+    ...review,
+    startingPosition: { ...startingPosition, analysis },
+    moves: review.moves.map((move, index) =>
+      index === 0 ? { ...move, analysisBefore: analysis } : move,
+    ),
+  };
 }

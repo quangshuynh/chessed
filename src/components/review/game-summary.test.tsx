@@ -60,7 +60,7 @@ async function openReviewed(tags: string) {
     pgn,
     createdAt: "2026-10-04T12:00:00.000Z",
   });
-  await library.saveReview({ gameId: game.id, parsed, review });
+  await library.saveReview({ game, parsed, review });
   render(
     <ReviewPage
       sessionId={game.id}

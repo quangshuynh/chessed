@@ -25,6 +25,7 @@ export const DEFAULT_CANDIDATE_COUNT = REVIEW_SEARCH_PLAN.baseline.candidates;
 export const MAX_CANDIDATE_COUNT = 3;
 /** For one search, and for the engine to give a sign of life while it loads. */
 const DEFAULT_TIMEOUT_MS = 30_000;
+const TIMEOUT_TICKS = 30;
 
 export interface UciWorker {
   postMessage(message: string): void;
@@ -65,6 +66,22 @@ function startWorker(onDownload: (share: number) => void): UciWorker {
   };
   worker.postMessage({ progressPort: port2 }, [port2]);
   return worker as UciWorker;
+}
+
+/**
+ * Expires after this much running time; returns a function that calls it off.
+ * A computer that wakes from sleep delivers one late tick, where a single
+ * timer would find all of its time gone and give up on a healthy engine.
+ */
+function startTimeout(ms: number, onExpired: () => void): () => void {
+  let left = TIMEOUT_TICKS;
+  const timer = setInterval(() => {
+    left -= 1;
+    if (left > 0) return;
+    clearInterval(timer);
+    onExpired();
+  }, ms / TIMEOUT_TICKS);
+  return () => clearInterval(timer);
 }
 
 export class StockfishAnalyzer implements EngineAnalyzer {
@@ -113,11 +130,15 @@ export class StockfishAnalyzer implements EngineAnalyzer {
     this.worker = worker;
     this.initialization = new Promise((resolve, reject) => {
       let identity: EngineIdentity = { name: "Stockfish" };
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let stopTimeout = () => {};
+      // Also ends listening: errors of a broken worker still arrive after it
+      // was terminated, when the next one may already be at work.
       const stopWaiting = () => {
-        clearTimeout(timer);
+        stopTimeout();
         onDownload = null;
         this.activeCancellation = undefined;
+        worker.removeEventListener("message", onMessage);
+        worker.removeEventListener("error", onError);
       };
       const fail = (error: Error) => {
         stopWaiting();
@@ -127,10 +148,9 @@ export class StockfishAnalyzer implements EngineAnalyzer {
       // Counts from the last sign of life: a slow connection may well need
       // longer than this for the whole engine.
       const waitAgain = () => {
-        clearTimeout(timer);
-        timer = setTimeout(
-          () => fail(new EngineInitializationError()),
-          this.timeoutMs,
+        stopTimeout();
+        stopTimeout = startTimeout(this.timeoutMs, () =>
+          fail(new EngineInitializationError()),
         );
       };
       onDownload = (share) => {
@@ -144,8 +164,6 @@ export class StockfishAnalyzer implements EngineAnalyzer {
         if (line === "uciok") worker.postMessage("isready");
         if (line === "readyok") {
           stopWaiting();
-          worker.removeEventListener("message", onMessage);
-          worker.removeEventListener("error", onError);
           resolve(identity);
         }
       };
@@ -225,7 +243,7 @@ export class StockfishAnalyzer implements EngineAnalyzer {
         if (settled) return;
         settled = true;
         this.activeCancellation = undefined;
-        clearTimeout(timer);
+        stopTimeout();
         request.signal?.removeEventListener("abort", abort);
         worker.removeEventListener("message", onMessage);
         worker.removeEventListener("error", onError);
@@ -267,10 +285,10 @@ export class StockfishAnalyzer implements EngineAnalyzer {
           request.signal?.reason ?? new DOMException("Aborted", "AbortError"),
         );
       };
-      const timer = setTimeout(() => {
+      const stopTimeout = startTimeout(this.timeoutMs, () => {
         worker.postMessage("stop");
         finish(new EngineTimeoutError());
-      }, this.timeoutMs);
+      });
 
       this.activeCancellation = (error) => {
         worker.postMessage("stop");

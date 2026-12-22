@@ -14,8 +14,6 @@ import type {
 
 import { identifyGame, publishedGameId, safeExternalUrl } from "./identity";
 
-export const GAME_RECORD_VERSION = 1;
-
 export const GAME_RESULTS = ["1-0", "0-1", "1/2-1/2", "*"] as const;
 export type GameResult = (typeof GAME_RESULTS)[number];
 
@@ -39,7 +37,7 @@ export interface SavedReviewSummary {
   /** Cache identity of the evidence these numbers were derived from. */
   analysisKey: string;
   completedAt: string;
-  /** Stored evidence size, or null once it was removed to free space. */
+  /** Size of the evidence, or null once it is no longer on file. */
   evidenceBytes: number | null;
   /** Derivation versions; numbers from any other version are not shown. */
   summaryVersion: string;
@@ -50,7 +48,6 @@ export interface SavedReviewSummary {
 }
 
 export interface SavedGame {
-  recordVersion: typeof GAME_RECORD_VERSION;
   id: string;
   contentKey: string;
   externalId: string | null;
@@ -167,23 +164,29 @@ export function previewImport(
   };
 }
 
+/** What the moves alone decide, whatever a record claims about them. */
+function describeMoves(game: ParsedReviewGame) {
+  const { headers } = game;
+  return {
+    pgn: game.pgn,
+    plyCount: game.moves.length,
+    startingFen: game.startingFen,
+    customStart: headers.SetUp === "1" && Boolean(headers.FEN),
+    finalFen: game.positions[game.positions.length - 1],
+  };
+}
+
 export function createSavedGame(input: {
   payload: ReviewSessionPayload;
   game: ParsedReviewGame;
   now: string;
 }): SavedGame {
   const { game, now, payload } = input;
-  const { headers } = game;
   return {
-    recordVersion: GAME_RECORD_VERSION,
-    ...previewImport(payload, headers),
+    ...previewImport(payload, game.headers),
     ...identifyGame({ game, externalUrl: payload.summary?.url }),
-    pgn: game.pgn,
+    ...describeMoves(game),
     result: gameResult(game),
-    plyCount: game.moves.length,
-    startingFen: game.startingFen,
-    customStart: headers.SetUp === "1" && Boolean(headers.FEN),
-    finalFen: game.positions[game.positions.length - 1],
     importedAt: now,
     lastOpenedAt: now,
     favorite: false,
@@ -195,7 +198,7 @@ function mergePlayer(saved: SavedPlayer, imported: SavedPlayer): SavedPlayer {
   return { name: saved.name, rating: saved.rating ?? imported.rating };
 }
 
-/** Importing a game again completes the saved record without resetting it. */
+/** A second copy of a game completes the saved one without resetting it. */
 export function mergeDuplicateImport(
   saved: SavedGame,
   imported: SavedGame,
@@ -212,6 +215,8 @@ export function mergeDuplicateImport(
     timeClass: saved.timeClass ?? imported.timeClass,
     playedOn: saved.playedOn ?? imported.playedOn,
     lastOpenedAt: imported.lastOpenedAt,
+    favorite: saved.favorite || imported.favorite,
+    review: saved.review ?? imported.review,
   };
 }
 
@@ -280,7 +285,6 @@ const REVIEW_SHAPE: Shape<SavedReviewSummary> = {
 };
 
 const GAME_SHAPE: Shape<SavedGame> = {
-  recordVersion: oneOf([GAME_RECORD_VERSION]),
   id: text,
   contentKey: text,
   externalId: nullable(text),
@@ -321,8 +325,9 @@ export function parseSavedGame(value: unknown): SavedGame | null {
 }
 
 /**
- * Everything except the PGN can be worked out again, so a damaged record whose
- * PGN still produces the same identity is rebuilt instead of being lost.
+ * Most of a record follows from its PGN, so a damaged one whose PGN still
+ * produces the same identity is rebuilt instead of being lost. Whatever the
+ * reader added to it stays, as far as it still makes sense.
  */
 export function recoverSavedGame(
   value: unknown,
@@ -336,14 +341,19 @@ export function recoverSavedGame(
     const game = parsePgnToReviewGame(pgn);
     const identity = identifyGame({ game, externalUrl: link });
     if (identity.id !== id) return null;
+    const intact = Object.entries(value).filter(([field, entry]) =>
+      GAME_SHAPE[field as keyof SavedGame]?.(entry),
+    );
     return {
       ...createSavedGame({
         payload: { source: "manual-pgn", pgn, createdAt: now },
         game,
         now,
       }),
-      ...identity,
       url: safeExternalUrl(link ?? game.headers.Link),
+      ...Object.fromEntries(intact),
+      ...identity,
+      ...describeMoves(game),
     };
   } catch {
     return null;

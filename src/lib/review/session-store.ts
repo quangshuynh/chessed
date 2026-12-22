@@ -25,25 +25,40 @@ export interface ReviewSessionPayload {
 const STORAGE_KEY = "chessed.review.sessions.v1";
 const MAX_STORED_SESSIONS = 25;
 
-/** Keeps a game for as long as this tab lives, reloads included. */
+/**
+ * Keeps a game for as long as this tab lives, reloads included. Without room
+ * for it, the game is open all the same; it just does not survive a reload.
+ */
 export function saveReviewSession(
   sessionId: string,
   payload: ReviewSessionPayload,
 ): void {
-  const currentSessions = readAllReviewSessions();
+  writeReviewSessions({ ...readAllReviewSessions(), [sessionId]: payload });
+}
 
-  currentSessions[sessionId] = payload;
+export function forgetReviewSession(sessionId: string): void {
+  const sessions = readAllReviewSessions();
+  if (!(sessionId in sessions)) return;
+  delete sessions[sessionId];
+  writeReviewSessions(sessions);
+}
 
-  const sortedEntries = Object.entries(currentSessions)
+function writeReviewSessions(
+  sessions: Record<string, ReviewSessionPayload>,
+): void {
+  const sortedEntries = Object.entries(sessions)
     .sort(([, left], [, right]) =>
       right.createdAt.localeCompare(left.createdAt),
     )
     .slice(0, MAX_STORED_SESSIONS);
-
-  window.sessionStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(Object.fromEntries(sortedEntries)),
-  );
+  try {
+    window.sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(sortedEntries)),
+    );
+  } catch {
+    // Full or switched off.
+  }
 }
 
 export function clearReviewSessions(): void {

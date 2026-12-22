@@ -13,7 +13,6 @@ import { ReviewStatus } from "@/components/review/review-status";
 import { describeTabOnlyGame } from "@/components/review/saving-notes";
 import {
   useGameReview,
-  type FoundGame,
   type PracticeRecords,
 } from "@/components/review/use-game-review";
 import { UnopenedGame } from "@/components/unopened-game";
@@ -22,6 +21,7 @@ import { createStockfishAnalyzer } from "@/lib/analysis/stockfish";
 import { getGameLibrary } from "@/lib/library/browser-library";
 import type { GameLibrary } from "@/lib/library/game-library";
 import { progressThrough } from "@/lib/library/library-query";
+import type { FoundGame } from "@/lib/library/open-game";
 import type { SavedGame } from "@/lib/library/saved-game";
 import {
   buildEvaluationGraph,
@@ -264,7 +264,10 @@ function GamePractice({
       setOutcomes((known) => mergeOutcomes(known, { [ply]: outcome }));
       library
         .recordPractice({ gameId: game.id, side, outcomes: { [ply]: outcome } })
-        .catch(() => setUnsaved(true));
+        .then(
+          (home) => setUnsaved(home === null),
+          () => setUnsaved(true),
+        );
     },
     [game.id, library, side],
   );

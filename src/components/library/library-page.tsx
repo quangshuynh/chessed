@@ -6,11 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { plural } from "@/components/format";
 import { PageWait, UnreachableLibrary } from "@/components/page-message";
 import { getGameLibrary } from "@/lib/library/browser-library";
-import type {
-  GameLibrary,
-  LibraryListing,
-  RemovedGame,
-} from "@/lib/library/game-library";
+import type { GameLibrary, LibraryListing } from "@/lib/library/game-library";
 import {
   DEFAULT_LIBRARY_QUERY,
   countFilters,
@@ -23,6 +19,7 @@ import { FavoriteButton } from "./favorite-button";
 import { gameName, GameList, GameRow } from "./game-list";
 import { LibraryFilters, LibrarySort } from "./library-filters";
 import styles from "./library-page.module.css";
+import { removeGame, removeUnreadable } from "./remove-game";
 import {
   describeSavingProblem,
   isOutOfReach,
@@ -61,7 +58,7 @@ function Library({
   const [query, setQuery] = useLibraryQuery();
   const [removed, setRemoved] = useState<{
     game: SavedGame;
-    records: RemovedGame;
+    undo: () => Promise<void>;
   } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -84,16 +81,16 @@ function Library({
   const remove = (game: SavedGame) =>
     change(
       async () => {
-        const records = await library.removeGame(game.id);
-        if (records) setRemoved({ game, records });
+        const undo = await removeGame(library, game);
+        if (undo) setRemoved({ game, undo });
       },
       `${gameName(game)} could not be removed. Try again.`,
     );
-  const restore = ({ game, records }: NonNullable<typeof removed>) =>
+  const restore = ({ game, undo }: NonNullable<typeof removed>) =>
     change(
       async () => {
         restoredRef.current = game.id;
-        await library.restoreGame(records);
+        await undo();
         setRemoved(null);
       },
       `${gameName(game)} could not be brought back. Try again.`,
@@ -117,8 +114,7 @@ function Library({
             className="button button-small"
             onClick={() =>
               void change(
-                () =>
-                  Promise.all(unreadable.map((id) => library.removeGame(id))),
+                () => removeUnreadable(library, unreadable),
                 "The damaged games could not be removed. Try again.",
               )
             }

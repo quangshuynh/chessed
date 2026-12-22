@@ -8,6 +8,7 @@ import {
   mergeDuplicateImport,
   parseSavedGame,
   previewImport,
+  recoverSavedGame,
   type SavedGame,
 } from "./saved-game";
 
@@ -224,7 +225,6 @@ describe("reading saved games back", () => {
     ["nothing", undefined],
     ["text", "game"],
     ["an array", []],
-    ["a newer record version", { ...valid, recordVersion: 2 }],
     ["a missing PGN", { ...valid, pgn: undefined }],
     ["an empty PGN", { ...valid, pgn: "" }],
     ["a numeric id", { ...valid, id: 7 }],
@@ -238,6 +238,34 @@ describe("reading saved games back", () => {
     ["a script link", { ...valid, url: "javascript:alert(1)" }],
   ])("rejects %s", (_name, value) => {
     expect(parseSavedGame(value)).toBeNull();
+  });
+
+  it("rebuilds a damaged record without giving up what the reader added", () => {
+    const saved: SavedGame = {
+      ...create(CHESSCOM_PAYLOAD),
+      favorite: true,
+      playerColor: "white",
+    };
+    const damaged = {
+      ...saved,
+      timeClass: "hourglass",
+      black: "bob",
+      plyCount: 400,
+      startingFen: "nowhere",
+      addedByALaterRelease: 1,
+    };
+    expect(recoverSavedGame(damaged, LATER)).toEqual({
+      ...saved,
+      timeClass: null,
+      black: { name: "Bob", rating: null },
+    });
+  });
+
+  it("does not rebuild a record that belongs to another game", () => {
+    expect(recoverSavedGame({ ...valid, pgn: "1. d4 *" }, LATER)).toBeNull();
+    expect(recoverSavedGame({ ...valid, id: "other" }, LATER)).toBeNull();
+    expect(recoverSavedGame({ ...valid, pgn: "1. e5 *" }, LATER)).toBeNull();
+    expect(recoverSavedGame("game", LATER)).toBeNull();
   });
 
   it("gives up a broken review summary, not the game it belongs to", () => {

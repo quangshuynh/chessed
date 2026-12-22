@@ -127,7 +127,7 @@ async function addReviewed(
       : undefined,
   });
   const { game: parsed, review } = scriptedReview(pgn, ROOK_EVIDENCE);
-  await library.saveReview({ gameId: game.id, parsed, review });
+  await library.saveReview({ game, parsed, review });
   return game;
 }
 

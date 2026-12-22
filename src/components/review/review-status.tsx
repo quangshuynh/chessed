@@ -1,6 +1,7 @@
 import { PracticeLink } from "@/components/practice/practice-link";
 import { useOverdue } from "@/components/use-overdue";
 import type { GameAnalysisProgress } from "@/lib/analysis/game";
+import type { FoundGame } from "@/lib/library/open-game";
 import type { SavedGame } from "@/lib/library/saved-game";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
@@ -11,7 +12,7 @@ import {
   describeTabOnlyGame,
   describeUnusable,
 } from "./saving-notes";
-import type { FoundGame, GameReviewState } from "./use-game-review";
+import type { GameReviewState } from "./use-game-review";
 
 const KEPT_NOTE = "This is still the saved review.";
 /** Most loads are over before a message about them could be read. */

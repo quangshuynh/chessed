@@ -61,8 +61,8 @@ export function describeStorageProblem({
 }: Pick<LibraryListing, "problem">): string | null {
   if (!problem) return null;
   return problem === "unsupported"
-    ? "This browser does not let Chessed store anything, so games are only here until you close this tab."
-    : "Your saved games cannot be reached right now. Close other Chessed tabs and reload this page. Until then, games you open are only here until you close this tab.";
+    ? "This browser does not let Chessed store anything, so games are only here until you reload or close this tab."
+    : "Your saved games cannot be reached right now. Close other Chessed tabs and reload this page. Games you open before that are only here until then.";
 }
 
 /** Why games opened now will not be here next time, or null when they will. */
@@ -72,7 +72,7 @@ export function describeSavingProblem(
 ): string | null {
   const problem = describeStorageProblem(listing);
   if (problem || saveGames) return problem;
-  return "Saving is turned off in Settings, so games you open now are only here until you close this tab.";
+  return "Saving is turned off in Settings, so games you open now are only here until you reload or close this tab.";
 }
 
 export function usePreferences(): Preferences {

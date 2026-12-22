@@ -99,25 +99,42 @@ test("starting over takes a second thought, and then takes everything", async ({
   ).toBeVisible();
 });
 
-test("with saving turned off, a game stays in its tab", async ({
+test("with saving turned off, a game stays in its tab until it is on again", async ({
   context,
   page,
 }) => {
+  const saving = page.getByRole("switch", {
+    name: "Save games on this device",
+  });
+  const games = (tab: Page) =>
+    tab.getByRole("list", { name: "Saved games" }).getByRole("listitem");
   await page.goto("/settings");
-  await page.getByRole("switch", { name: "Save games on this device" }).click();
+  await saving.click();
   await importPgn(page, SHORT_PGN);
   await expect(
-    page.getByText("Kept in this tab only: saving is turned off in Settings."),
+    page.getByText(
+      "Kept until you reload or close this tab: saving is turned off in Settings.",
+    ),
   ).toBeVisible();
+  await analyze(page);
   await page.getByRole("link", { name: "Library" }).click();
-  const games = page.getByRole("list", { name: "Saved games" });
-  await expect(games.getByRole("listitem")).toHaveCount(3);
-
+  await expect(games(page)).toHaveCount(3);
   const other = await context.newPage();
   await other.goto("/library");
-  await expect(
-    other.getByRole("list", { name: "Saved games" }).getByRole("listitem"),
-  ).toHaveCount(2);
+  await expect(games(other)).toHaveCount(2);
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await saving.click();
+  await page.getByRole("link", { name: "Library" }).click();
+  await games(page)
+    .filter({ hasText: "this tab only" })
+    .getByRole("link")
+    .click();
+  // It moves over with its review, and the other tab hears about it.
+  await expect(page.getByText(/The engine did not run again\.$/)).toBeVisible();
+  await expect(games(other)).toHaveCount(3);
+  await expect(other.getByText("Not analyzed yet")).toHaveCount(0);
+  await expect(other.getByText(/this tab only/)).toHaveCount(0);
 });
 
 test("a damaged review is discarded and can be rebuilt", async ({ page }) => {

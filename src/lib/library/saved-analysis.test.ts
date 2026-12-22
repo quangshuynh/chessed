@@ -5,7 +5,13 @@ import {
   toEvaluationTrace,
 } from "@/lib/review/evaluation-graph";
 import type { WholeGameReview } from "@/lib/review/game-review";
-import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
+import {
+  cp,
+  FAILED_CONFIRMATION,
+  mate,
+  scriptedReview,
+  withFailedConfirmation,
+} from "@/test-support/review-fixtures";
 
 import { analysisCacheKey } from "./analysis-profile";
 import { identifyGame } from "./identity";
@@ -107,6 +113,17 @@ describe("storing engine evidence", () => {
       encodeAnalysis({ contentKey, review: foreign, completedAt: COMPLETED }),
     ).toBeNull();
   });
+
+  it("refuses evidence that lacks a double check the engine failed at", () => {
+    // Stored, it would withhold a Great move forever without saying why.
+    expect(
+      encodeAnalysis({
+        contentKey,
+        review: withFailedConfirmation(review),
+        completedAt: COMPLETED,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("reading engine evidence back", () => {
@@ -147,6 +164,14 @@ describe("reading engine evidence back", () => {
     [
       "signed evidence with a missing position",
       (r) => resigned(r, JSON.stringify(JSON.parse(r.evidence).slice(1))),
+    ],
+    [
+      "signed evidence that lacks a double check",
+      (r) => {
+        const [first, ...rest] = JSON.parse(r.evidence);
+        first.analysis.greatConfirmation = FAILED_CONFIRMATION;
+        return resigned(r, JSON.stringify([first, ...rest]));
+      },
     ],
     [
       "signed evidence with an illegal best move",
