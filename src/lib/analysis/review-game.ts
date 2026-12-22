@@ -1,3 +1,4 @@
+import { REVIEW_SEARCH_PLAN } from "@/lib/analysis/engine-profile";
 import {
   analyzeGamePositions,
   type GameAnalysisProgress,
@@ -11,7 +12,6 @@ import {
 import {
   evaluateSpecialMove,
   isGreatConfirmationCandidate,
-  SPECIAL_CLASSIFICATION_POLICY,
 } from "@/lib/review/special-classification";
 
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
@@ -75,7 +75,7 @@ export async function reviewGame(input: {
     position.analysis = await input.analyzer.analyzePosition({
       fen: move.fenBefore,
       limit: input.limit,
-      candidateCount: 3,
+      candidateCount: REVIEW_SEARCH_PLAN.enrichment.candidates,
       signal: input.signal,
     });
     completed += 1;
@@ -103,13 +103,13 @@ export async function reviewGame(input: {
     const original = position.analysis;
     const requested = {
       kind: "depth" as const,
-      value: SPECIAL_CLASSIFICATION_POLICY.greatConfirmationDepth,
+      value: REVIEW_SEARCH_PLAN.confirmation.depth,
     };
     try {
       const confirmed = await input.analyzer.analyzePosition({
         fen: move.fenBefore,
         limit: requested,
-        candidateCount: 3,
+        candidateCount: REVIEW_SEARCH_PLAN.confirmation.candidates,
         signal: input.signal,
       });
       position.analysis = {

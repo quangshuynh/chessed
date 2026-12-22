@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
 
+import { REVIEW_SEARCH_PLAN, WORKER_URL } from "@/lib/analysis/engine-profile";
 import {
   EngineAnalysisError,
   EngineInitializationError,
@@ -18,11 +19,10 @@ import type {
   PositionAnalysisRequest,
 } from "@/lib/review/interfaces";
 
-export const DEFAULT_ANALYSIS_DEPTH = 12;
-export const DEFAULT_CANDIDATE_COUNT = 1;
+export const DEFAULT_ANALYSIS_DEPTH = REVIEW_SEARCH_PLAN.baseline.depth;
+export const DEFAULT_CANDIDATE_COUNT = REVIEW_SEARCH_PLAN.baseline.candidates;
 export const MAX_CANDIDATE_COUNT = 3;
 const DEFAULT_TIMEOUT_MS = 30_000;
-const WORKER_URL = "/stockfish/stockfish-18-lite-single.js";
 
 export interface UciWorker {
   postMessage(message: string): void;

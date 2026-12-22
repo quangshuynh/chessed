@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { analyzeGamePositions } from "@/lib/analysis/game";
 import { parsePgnToReviewGame } from "@/lib/chess/pgn";
+import { buildWholeGameReview } from "@/lib/review/game-review";
 import type { EngineAnalyzer } from "@/lib/review/interfaces";
 
 describe("analyzeGamePositions", () => {
@@ -75,6 +76,45 @@ describe("analyzeGamePositions", () => {
       reason: "checkmate",
       winner: "black",
     });
+  });
+
+  // Neither player has to claim these draws, and many real games go on.
+  it.each([
+    [
+      "a threefold repetition nobody claimed",
+      "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. e4 e5",
+    ],
+    [
+      "an unclaimed fifty-move draw",
+      `[SetUp "1"]\n[FEN "7k/8/8/8/8/8/R4K2/8 w - - 99 90"]\n\n90. Ra3 Kg7 91. Ra4 *`,
+    ],
+    [
+      "bare kings that kept moving",
+      `[SetUp "1"]\n[FEN "7k/8/8/8/8/8/5K2/8 w - - 0 1"]\n\n1. Kf3 Kg7 2. Kf4 *`,
+    ],
+  ])("still analyzes a game that continued past %s", async (_label, pgn) => {
+    const game = parsePgnToReviewGame(pgn);
+    const analyzer: EngineAnalyzer = {
+      analyzePosition: async ({ fen }) => ({
+        fen,
+        evaluation: { kind: "centipawns", perspective: "white", value: 0 },
+        bestMoveUci: null,
+        principalVariationUci: [],
+        limit: {
+          requested: { kind: "depth", value: 4 },
+          achievedDepth: 4,
+        },
+        engine: { name: "test" },
+      }),
+      dispose: vi.fn(),
+    };
+    const positions = await analyzeGamePositions({ game, analyzer });
+    expect(
+      positions.slice(0, -1).every(({ status }) => status === "analyzed"),
+    ).toBe(true);
+    expect(buildWholeGameReview({ game, positions }).moves).toHaveLength(
+      game.moves.length,
+    );
   });
 
   it.each([

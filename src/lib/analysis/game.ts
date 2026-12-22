@@ -1,10 +1,12 @@
+import { Chess } from "chess.js";
+
+import { terminalStateOf } from "@/lib/chess/terminal";
 import type { ParsedReviewGame } from "@/lib/chess/types";
 import type {
   AnalysisLimit,
   EngineAnalyzer,
   GamePositionAnalysis,
 } from "@/lib/review/interfaces";
-import { Chess } from "chess.js";
 
 export interface GameAnalysisProgress {
   phase: "analysis" | "enrichment" | "confirmation";
@@ -12,50 +14,26 @@ export interface GameAnalysisProgress {
   totalPositions: number;
 }
 
+/**
+ * Only a game's last position can end it. A repetition or fifty-move draw that
+ * nobody claimed is an ordinary position whenever play went on.
+ */
 function terminalPosition(
-  fen: string,
+  game: ParsedReviewGame,
   positionIndex: number,
-  positions: readonly string[],
 ): GamePositionAnalysis | null {
-  const chess = new Chess(fen);
-  const repetitionKey = fen.split(" ").slice(0, 4).join(" ");
-  const isThreefold =
-    positions
-      .slice(0, positionIndex + 1)
-      .filter(
-        (position) =>
-          position.split(" ").slice(0, 4).join(" ") === repetitionKey,
-      ).length >= 3;
-  if (!chess.isGameOver() && !isThreefold) return null;
-
-  if (chess.isCheckmate()) {
-    return {
+  if (positionIndex < game.moves.length) return null;
+  const fen = game.positions[positionIndex];
+  const state = terminalStateOf(fen, game.positions.slice(0, positionIndex));
+  return (
+    state && {
       status: "terminal",
       positionIndex,
       followingMovePly: null,
-      fen: chess.fen(),
-      reason: "checkmate",
-      winner: chess.turn() === "w" ? "black" : "white",
-    };
-  }
-
-  const reason = chess.isStalemate()
-    ? "stalemate"
-    : chess.isInsufficientMaterial()
-      ? "insufficient-material"
-      : isThreefold
-        ? "threefold-repetition"
-        : chess.isDrawByFiftyMoves()
-          ? "fifty-move-rule"
-          : "draw";
-  return {
-    status: "terminal",
-    positionIndex,
-    followingMovePly: null,
-    fen: chess.fen(),
-    reason,
-    winner: null,
-  };
+      fen: new Chess(fen).fen(),
+      ...state,
+    }
+  );
 }
 
 /** Serial by design: one engine instance analyzes every reconstructed position. */
@@ -80,11 +58,7 @@ export async function analyzeGamePositions(input: {
     positionIndex += 1
   ) {
     input.signal?.throwIfAborted();
-    const terminal = terminalPosition(
-      input.game.positions[positionIndex],
-      positionIndex,
-      input.game.positions,
-    );
+    const terminal = terminalPosition(input.game, positionIndex);
     if (terminal) {
       results.push(terminal);
       reportProgress();
