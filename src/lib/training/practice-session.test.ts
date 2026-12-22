@@ -103,6 +103,13 @@ describe("practice session", () => {
     });
   });
 
+  it("gives no hint once a move has been made", () => {
+    const checking = run(fresh(), { type: "attempt", uci: "g1f3" });
+    expect(run(checking, { type: "hint" })).toEqual(checking);
+    const wrong = answer(fresh(), "rejected");
+    expect(run(wrong, { type: "hint" })).toEqual(wrong);
+  });
+
   it("does not count an answer nobody could judge", () => {
     const session = answer(fresh(), "inconclusive");
     expect(session.results[0]).toBeNull();

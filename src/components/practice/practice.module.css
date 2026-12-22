@@ -38,15 +38,6 @@
 .feedback [data-tone="miss"] h2 {
   color: var(--danger);
 }
-/* Most answers are judged at once; mention the check only when it takes time. */
-.feedback[data-step="checking"] > * {
-  animation: appear 0.2s 0.35s both;
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -77,14 +68,6 @@
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-control);
   font-size: 0.92rem;
-}
-.place {
-  min-width: 0;
-  flex: 1 1 auto;
-  margin: 0;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
 
 /* The board's arrows, named. */
@@ -279,5 +262,16 @@
   }
   .feedback p {
     font-size: 1rem;
+  }
+}
+/* On a tablet held upright, the way into practice belongs on the first screen
+   along with the position. */
+@media (max-width: 61.24rem) and (min-height: 32rem) {
+  main.overview {
+    --board-size: clamp(
+      16rem,
+      min(100vw - 2 * var(--page-gutter), 100dvh - 27rem),
+      44rem
+    );
   }
 }

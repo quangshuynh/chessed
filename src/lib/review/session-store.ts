@@ -46,6 +46,10 @@ export function saveReviewSession(
   );
 }
 
+export function clearReviewSessions(): void {
+  window.sessionStorage.removeItem(STORAGE_KEY);
+}
+
 export function readReviewSession(
   sessionId: string,
 ): ReviewSessionPayload | undefined {

@@ -17,6 +17,11 @@ function readQuery(): LibraryQuery {
   }
 }
 
+/** The filters may name a player, so they go when the games go. */
+export function forgetLibraryQuery(): void {
+  window.sessionStorage.removeItem(STORAGE_KEY);
+}
+
 /**
  * The filters in use, remembered for this tab so that coming back from a
  * review finds the same list. They stay out of the address on purpose: a

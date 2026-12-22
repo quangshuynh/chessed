@@ -73,7 +73,9 @@ describe("opening a game by its id", () => {
     expect(await open()).toMatchObject({ home: "tab", tabReason: "disabled" });
     allowed = true;
     expect(await open()).toMatchObject({ home: "device" });
-    expect(await library.usage()).toMatchObject({ games: 1, tabOnlyGames: 0 });
+    expect(await library.listGames()).toMatchObject({
+      entries: [{ home: "device" }],
+    });
   });
 
   it("reports a missing game and a session that is not chess", async () => {

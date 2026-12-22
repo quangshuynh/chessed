@@ -146,7 +146,9 @@ export function practiceReducer(
             judgement: null,
           };
     case "hint":
-      return done ? session : { ...session, hinted: true };
+      return session.step === "attempting"
+        ? { ...session, hinted: true }
+        : session;
     case "reveal":
       return done
         ? session

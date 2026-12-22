@@ -33,6 +33,10 @@ export function toFoundGames(
  */
 let remembered: FoundGames | null = null;
 
+export function forgetFoundGames(): void {
+  remembered = null;
+}
+
 export function useFoundGames() {
   const [found, setFound] = useState(() => remembered);
   const update = useCallback((next: FoundGames | null) => {

@@ -314,7 +314,9 @@ describe("a practice position", () => {
     };
     open(library, id, { engine });
     await answer("Qf6");
-    expect(message()).toMatch(/Checking Qf6/);
+    // Most checks are over in a moment, and a blink of other text is no help.
+    expect(message()).toMatch(/to move/);
+    await waitFor(() => expect(message()).toMatch(/Checking Qf6/));
     await press("Show solution");
     await act(async () => pending.reject(new Error("too late")));
     expect(message()).toMatch(/Nc6/);

@@ -1,0 +1,73 @@
+/* What fits depends on the board, not on the window: a phone held sideways is
+   wide, but its board is smaller than ever. */
+.controls {
+  container-type: inline-size;
+  width: var(--board-size);
+  max-width: 100%;
+  min-height: 2.5rem;
+  margin: 0.6rem auto 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.controls > button {
+  flex: none;
+}
+.step {
+  position: relative;
+}
+.step svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  display: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.25;
+}
+.place {
+  min-width: 0;
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--text-muted);
+  text-align: center;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 26rem) {
+  .step {
+    min-width: 3.5rem;
+    padding-inline: 0;
+  }
+  .step svg {
+    display: block;
+  }
+  .step span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .flip {
+    padding-inline: 0.8rem;
+  }
+  .wide {
+    display: none;
+  }
+  .place {
+    font-size: 0.9rem;
+  }
+}
+@container (max-width: 18rem) {
+  .step {
+    min-width: 2.75rem;
+  }
+  .place {
+    font-size: 0.85rem;
+    line-height: 1.2;
+  }
+}

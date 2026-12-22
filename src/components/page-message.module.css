@@ -7,11 +7,16 @@
   gap: 1.25rem;
   text-align: center;
 }
-.message p {
+.message p,
+.message h1 {
   max-width: 34rem;
   margin: 0;
   font-size: 1.1rem;
   text-wrap: balance;
+}
+.message h1 {
+  font-size: 1.35rem;
+  letter-spacing: -0.015em;
 }
 .message div {
   display: flex;

@@ -10,6 +10,11 @@ import {
 } from "react";
 
 import { Board, type BoardArrow } from "@/components/board/board";
+import {
+  BoardControls,
+  FlipButton,
+  StepControls,
+} from "@/components/board/board-controls";
 import { externalLinkLabel, gameFacts } from "@/components/game-text";
 import { FavoriteButton } from "@/components/library/favorite-button";
 import {
@@ -61,6 +66,7 @@ import {
   type PracticeRecords,
 } from "./use-game-review";
 import { loadChessComProfile, usePlayerProfiles } from "./use-player-profiles";
+import { YourSide } from "./your-side";
 
 export type { ReportFile };
 
@@ -176,6 +182,7 @@ function GameReview({
     game.playerColor ?? "white",
   );
   const [fenCopy, setFenCopy] = useState<"copied" | "failed" | null>(null);
+  const [changeLost, setChangeLost] = useState(false);
   const profiles = usePlayerProfiles(game, profileLoader);
   const plyRef = useRef(currentPly);
   const boardRef = useRef<HTMLElement>(null);
@@ -257,6 +264,16 @@ function GameReview({
     if (plyRef.current === ply) setFenCopy(status);
   }
 
+  async function keep(change: Promise<void>) {
+    setChangeLost(false);
+    await change.catch(() => setChangeLost(true));
+  }
+
+  function chooseSide(side: PlayerColor | null) {
+    if (side) setBottomColor(side);
+    void keep(library.setPlayerColor(game.id, side));
+  }
+
   function showFromSummary(ply: number) {
     navigateTo(ply);
     boardRef.current?.scrollIntoView({ block: "nearest" });
@@ -288,31 +305,34 @@ function GameReview({
   return (
     <main className={workspace.page}>
       <div className={workspace.layout}>
-        <header className={workspace.header}>
-          <div>
-            <h1>{players}</h1>
-            <p>
-              {gameFacts(game)}
-              {game.url && (
-                <>
-                  {" "}
-                  <a
-                    href={game.url}
-                    className="text-link"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {externalLinkLabel(game.url)}
-                  </a>
-                </>
-              )}
-            </p>
-          </div>
+        <header className={`${workspace.header} ${styles.header}`}>
+          <h1>{players}</h1>
           <FavoriteButton
             favorite={game.favorite}
             gameName={players}
-            onChange={(favorite) => void library.setFavorite(game.id, favorite)}
+            onChange={(favorite) =>
+              void keep(library.setFavorite(game.id, favorite))
+            }
           />
+          <div className={styles.facts}>
+            <p>{gameFacts(game)}</p>
+            {game.url && (
+              <a
+                href={game.url}
+                className="text-link"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {externalLinkLabel(game.url)}
+              </a>
+            )}
+            <YourSide side={game.playerColor} onChange={chooseSide} />
+          </div>
+          {changeLost && (
+            <p className="notice" data-tone="error" role="alert">
+              This change could not be saved. Try again.
+            </p>
+          )}
         </header>
         <section
           ref={boardRef}
@@ -337,43 +357,20 @@ function GameReview({
             </div>
             {renderPlayer("bottom")}
           </div>
-          <div className={`${workspace.navigation} ${styles.navigation}`}>
-            <button
-              type="button"
-              className="button"
-              onClick={() => stepBy(-1)}
-              disabled={currentPly === 0}
-              aria-keyshortcuts="ArrowLeft"
-              aria-describedby={hintId}
-            >
-              Previous
-            </button>
-            <p>
-              {currentPly === 0 ? "Starting position" : `Ply ${currentPly}`} /{" "}
-              {parsed.moves.length}
-            </p>
-            <button
-              type="button"
-              className="button"
-              onClick={() => stepBy(1)}
-              disabled={currentPly >= parsed.moves.length}
-              aria-keyshortcuts="ArrowRight"
-              aria-describedby={hintId}
-            >
-              Next
-            </button>
-            <button
-              type="button"
-              className="button button-quiet"
-              aria-label={`Flip board. Current orientation: ${bottomColor}`}
-              aria-pressed={bottomColor === "black"}
-              onClick={() => setBottomColor((color) => OPPOSITE[color])}
-            >
-              <span>
-                Flip<span className={workspace.wideOnly}> board</span>
-              </span>
-            </button>
-          </div>
+          <BoardControls>
+            <StepControls
+              place={`${currentPly === 0 ? "Starting position" : `Ply ${currentPly}`} / ${parsed.moves.length}`}
+              atStart={currentPly === 0}
+              atEnd={currentPly >= parsed.moves.length}
+              describedBy={hintId}
+              onStep={stepBy}
+            />
+            <FlipButton
+              orientation={bottomColor}
+              flipped={bottomColor === "black"}
+              onFlip={() => setBottomColor((color) => OPPOSITE[color])}
+            />
+          </BoardControls>
         </section>
         <aside
           className={`${workspace.side} ${styles.panel}`}

@@ -1,0 +1,163 @@
+.page {
+  max-width: calc(var(--page-width) + 2 * var(--page-gutter));
+  margin-inline: auto;
+  padding: 2rem var(--page-gutter) 4rem;
+}
+.page h1 {
+  margin: 0 0 1.5rem;
+  font-size: clamp(1.7rem, 1.2rem + 2vw, 2.4rem);
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.page p {
+  margin: 0;
+}
+.page section {
+  padding-block: 1.5rem;
+  display: grid;
+  gap: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.page h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.rows {
+  min-width: 0;
+  display: grid;
+  gap: 1.5rem;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem 1.5rem;
+}
+.row label,
+.row h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.row p,
+.usage p {
+  max-width: 60ch;
+  color: var(--text-muted);
+}
+.row p {
+  margin-top: 0.15rem;
+}
+.row .outcome {
+  margin-top: 0.35rem;
+  color: var(--text);
+}
+.row .outcome[data-tone="done"] {
+  color: var(--success);
+}
+.row .outcome[data-tone="failed"] {
+  color: var(--danger);
+}
+.outcome:focus {
+  outline: none;
+}
+
+/* A tile that moves from the dark square to the light one. */
+.switch {
+  position: relative;
+  width: 3rem;
+  height: 1.6rem;
+  margin: 0;
+  appearance: none;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-strong);
+  border-radius: 0.3rem;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.switch::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.15rem;
+  left: 0.15rem;
+  aspect-ratio: 1;
+  background: var(--border-strong);
+  border-radius: 0.15rem;
+  transition: translate 120ms ease;
+}
+.switch:checked {
+  background: var(--maple);
+  border-color: var(--maple);
+}
+.switch:checked::before {
+  background: var(--ebony);
+  translate: 1.4rem 0;
+}
+@media (forced-colors: active) {
+  .switch {
+    appearance: auto;
+    width: 1.25rem;
+  }
+  .switch::before {
+    content: none;
+  }
+}
+
+.usage {
+  display: grid;
+  gap: 0.75rem;
+}
+.usage dl {
+  max-width: 26rem;
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.usage dl > div {
+  padding-block: 0.4rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.usage dd {
+  margin: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.usage strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.question {
+  padding: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-panel);
+}
+.question p {
+  flex-basis: 100%;
+}
+
+.prose {
+  max-width: 62ch;
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* A switch fits beside its text on any screen; a button takes too much of it. */
+@media (max-width: 34rem) {
+  .row:has(> button) {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+}
+@media (min-width: 52rem) {
+  .page section {
+    grid-template-columns: 14rem minmax(0, 46rem);
+    gap: 2rem;
+  }
+}

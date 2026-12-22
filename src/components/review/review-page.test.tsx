@@ -1189,7 +1189,8 @@ function cleanReview(): WholeGameReview {
 }
 
 function plyLabel() {
-  return document.querySelector('[class*="navigation"] p')?.textContent;
+  return screen.getByRole("button", { name: "Previous" }).nextElementSibling
+    ?.textContent;
 }
 
 function boardFen() {

@@ -12,6 +12,7 @@ import {
 import { analysisCacheKey } from "./analysis-profile";
 import {
   GameLibrary,
+  libraryUsage,
   type GameLibraryOptions,
   type LibraryChange,
 } from "./game-library";
@@ -83,6 +84,9 @@ const lookup = async (
   if (found.status !== "found") throw new Error(`Game is ${found.status}.`);
   return library.loadReview({ game: found.game, parsed: source.game });
 };
+
+const usage = async (library: GameLibrary) =>
+  libraryUsage((await library.listGames()).entries);
 
 /** Reaches under the library to simulate damage and foreign versions. */
 const tamper = (
@@ -511,7 +515,7 @@ describe("removing games", () => {
       unreadable: [],
       problem: null,
     });
-    expect(await library.usage()).toMatchObject({
+    expect(await usage(library)).toMatchObject({
       games: 0,
       reviews: 0,
       evidenceBytes: 0,
@@ -521,9 +525,9 @@ describe("removing games", () => {
   it("can clear engine evidence alone and keeps games and results", async () => {
     const library = createLibrary();
     const { id } = await importAndReview(library, E4);
-    expect(await library.usage()).toMatchObject({ games: 1, reviews: 1 });
+    expect(await usage(library)).toMatchObject({ games: 1, reviews: 1 });
     await library.clearEvidence();
-    expect(await library.usage()).toMatchObject({
+    expect(await usage(library)).toMatchObject({
       games: 1,
       reviews: 0,
       evidenceBytes: 0,

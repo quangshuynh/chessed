@@ -18,13 +18,17 @@ export function PageMessage({
   children,
   actions,
 }: {
-  tone?: "waiting" | "problem";
+  tone?: "waiting" | "missing" | "problem";
   children: ReactNode;
   actions?: ReactNode;
 }) {
   return (
     <main className={styles.message} data-tone={tone}>
-      <p role={tone === "waiting" ? "status" : "alert"}>{children}</p>
+      {tone === "missing" ? (
+        <h1>{children}</h1>
+      ) : (
+        <p role={tone === "waiting" ? "status" : "alert"}>{children}</p>
+      )}
       {actions && <div>{actions}</div>}
     </main>
   );

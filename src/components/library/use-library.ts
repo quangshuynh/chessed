@@ -55,20 +55,24 @@ export function isOutOfReach({ entries, problem }: LibraryListing): boolean {
   return entries.length === 0 && problem !== null && problem !== "unsupported";
 }
 
+/** What keeps this device from storing games, or null when nothing does. */
+export function describeStorageProblem({
+  problem,
+}: Pick<LibraryListing, "problem">): string | null {
+  if (!problem) return null;
+  return problem === "unsupported"
+    ? "This browser does not let Chessed store anything, so games are only here until you close this tab."
+    : "Your saved games cannot be reached right now. Close other Chessed tabs and reload this page. Until then, games you open are only here until you close this tab.";
+}
+
 /** Why games opened now will not be here next time, or null when they will. */
 export function describeSavingProblem(
-  { problem }: LibraryListing,
+  listing: LibraryListing,
   { saveGames }: Preferences,
 ): string | null {
-  if (problem === "unsupported") {
-    return "This browser does not let Chessed store anything, so games are only here until you close this tab.";
-  }
-  if (problem) {
-    return "Your saved games cannot be reached right now. Close other Chessed tabs and reload this page. Until then, games you open are only here until you close this tab.";
-  }
-  return saveGames
-    ? null
-    : "Saving is turned off in Settings, so games you open now are only here until you close this tab.";
+  const problem = describeStorageProblem(listing);
+  if (problem || saveGames) return problem;
+  return "Saving is turned off in Settings, so games you open now are only here until you close this tab.";
 }
 
 export function usePreferences(): Preferences {

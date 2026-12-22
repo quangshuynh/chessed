@@ -67,7 +67,7 @@ function Waiting({
   scope: PracticeScope;
 }) {
   return (
-    <main className={workspace.page}>
+    <main className={`${workspace.page} ${styles.overview}`}>
       <div className={workspace.layout}>
         <header className={workspace.header}>
           <div>

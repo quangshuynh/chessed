@@ -1,13 +1,28 @@
 .players {
   min-width: 0;
 }
-.navigation p {
-  min-width: 0;
-  flex: 1 1 auto;
-  margin: 0;
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 1rem;
+}
+/* The star is taller than the title beside it, but must not push the rest. */
+.header > button {
+  margin-block: -0.4rem;
+}
+.facts,
+.header > :global(.notice) {
+  grid-column: 1 / -1;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 1rem;
   color: var(--text-muted);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+}
+.facts p {
+  margin: 0;
 }
 
 .panel {
@@ -80,15 +95,6 @@
   }
 }
 
-@media (max-width: 30rem) {
-  .navigation > button:not(:last-child) {
-    flex: 1 1 0;
-  }
-  .navigation p {
-    flex: 0 1 auto;
-    text-wrap: balance;
-  }
-}
 /* One column: what the engine says about this move comes first. */
 @media (max-width: 61.24rem) {
   .evidence > :last-child {

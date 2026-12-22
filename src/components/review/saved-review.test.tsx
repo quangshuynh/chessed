@@ -215,9 +215,7 @@ describe("a review that survives the page", () => {
     open(library, id);
     fireEvent.click(await button("Analyze Game"));
     expect(
-      await screen.findByText(
-        /Kept in this tab only.*cannot store anything/,
-      ),
+      await screen.findByText(/Kept in this tab only.*cannot store anything/),
     ).toBeTruthy();
   });
 
@@ -287,5 +285,51 @@ describe("a review that survives the page", () => {
         `/practice/${id}?side=black`,
       ),
     );
+  });
+
+  it("lets the reader say which side was theirs", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    await library.saveReview({ gameId: id, parsed, review });
+    const { container } = open(library, id);
+    const side = await screen.findByLabelText<HTMLSelectElement>("Your side");
+    // A pasted game cannot tell, so nobody is addressed as its player.
+    expect(side.value).toBe("");
+    await screen.findAllByRole("link", { name: "Practice Black's mistake" });
+    const orientation = () =>
+      container
+        .querySelector("[data-board-orientation]")
+        ?.getAttribute("data-board-orientation");
+    expect(orientation()).toBe("white");
+
+    fireEvent.change(side, { target: { value: "black" } });
+    expect(orientation()).toBe("black");
+    await screen.findAllByRole("link", { name: "Practice your mistake" });
+    expect(await library.getGame(id)).toMatchObject({
+      game: { playerColor: "black" },
+    });
+
+    fireEvent.change(side, { target: { value: "" } });
+    await screen.findAllByRole("link", { name: "Practice Black's mistake" });
+    expect(await library.getGame(id)).toMatchObject({
+      game: { playerColor: null },
+    });
+  });
+
+  it("says so when a change to the game could not be kept", async () => {
+    const library = createLibrary();
+    const id = await importGame(library);
+    open(library, id);
+    const failure = new Error("disk failure");
+    vi.spyOn(library, "setFavorite").mockRejectedValue(failure);
+    vi.spyOn(library, "setPlayerColor").mockRejectedValue(failure);
+    fireEvent.click(await button("Favorite Alice vs Bob"));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /could not be saved/,
+    );
+    fireEvent.change(screen.getByLabelText("Your side"), {
+      target: { value: "white" },
+    });
+    expect(await screen.findByRole("alert")).toBeTruthy();
   });
 });

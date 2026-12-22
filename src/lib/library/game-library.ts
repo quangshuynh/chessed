@@ -98,16 +98,6 @@ export interface LibraryListing {
   problem: StorageUnavailableReason | null;
 }
 
-export interface LibraryUsage {
-  games: number;
-  tabOnlyGames: number;
-  /** Games whose complete evidence is stored on the device. */
-  reviews: number;
-  evidenceBytes: number;
-  pgnBytes: number;
-  limits: LibraryLimits;
-}
-
 export interface LibraryChange {
   kind: "games" | "review" | "practice";
   /** Null when more than one game may have changed. */
@@ -175,6 +165,24 @@ function storedEvidence(games: readonly SavedGame[]): StoredEvidence[] {
   return [...byKey.values()];
 }
 
+/** How much of the device's space the library takes up. */
+export function libraryUsage(entries: readonly LibraryEntry[]): {
+  games: number;
+  /** Complete reviews on file. Games with the same moves share one. */
+  reviews: number;
+  evidenceBytes: number;
+} {
+  const games = entries
+    .filter(({ home }) => home === "device")
+    .map(({ game }) => game);
+  const evidence = storedEvidence(games);
+  return {
+    games: games.length,
+    reviews: evidence.length,
+    evidenceBytes: evidence.reduce((total, { bytes }) => total + bytes, 0),
+  };
+}
+
 /**
  * The one place that reads and writes saved games, engine evidence, and
  * practice results.
@@ -186,7 +194,7 @@ function storedEvidence(games: readonly SavedGame[]): StoredEvidence[] {
 export class GameLibrary {
   private readonly storages: Record<GameHome, LibraryStorage | null>;
   private readonly listeners = new Set<(change: LibraryChange) => void>();
-  private readonly limits: LibraryLimits;
+  readonly limits: LibraryLimits;
   private readonly now: () => Date;
   private readonly saveToDevice: () => boolean;
   private readonly channel: LibraryChannel | null;
@@ -333,7 +341,11 @@ export class GameLibrary {
     await this.update(id, () => ({ favorite }));
   }
 
-  async setPlayerColor(id: string, playerColor: PlayerColor): Promise<void> {
+  /** Null means that the reader played neither side. */
+  async setPlayerColor(
+    id: string,
+    playerColor: PlayerColor | null,
+  ): Promise<void> {
     await this.update(id, () => ({ playerColor }));
   }
 
@@ -519,27 +531,6 @@ export class GameLibrary {
       });
     }
     this.announce({ kind: "review", gameId: null });
-  }
-
-  async usage(): Promise<LibraryUsage> {
-    const { entries } = await this.listGames();
-    const onDevice = entries
-      .filter(({ home }) => home === "device")
-      .map(({ game }) => game);
-    const evidence = storedEvidence(onDevice);
-    return {
-      games: onDevice.length,
-      tabOnlyGames: entries.length - onDevice.length,
-      reviews: onDevice.filter(
-        ({ contentKey, review }) =>
-          review !== null &&
-          review.evidenceBytes !== null &&
-          isCurrentAnalysisKey(contentKey, review.analysisKey),
-      ).length,
-      evidenceBytes: evidence.reduce((total, { bytes }) => total + bytes, 0),
-      pgnBytes: onDevice.reduce((total, { pgn }) => total + pgn.length, 0),
-      limits: this.limits,
-    };
   }
 
   private timestamp(): string {

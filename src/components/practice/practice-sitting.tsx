@@ -10,6 +10,11 @@ import {
 } from "react";
 
 import type { BoardArrow } from "@/components/board/board";
+import {
+  BoardControls,
+  FlipButton,
+  StepControls,
+} from "@/components/board/board-controls";
 import { focusBoard } from "@/components/board/board-keys";
 import { MatchBoard } from "@/components/board/match-board";
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
@@ -51,6 +56,8 @@ import { usePracticeSession } from "./use-practice-session";
 
 /** Engine lines get unreliable towards their end, so only the start is shown. */
 const SHOWN_LINE_MOVES = 10;
+/** Most answers are checked before a message about it could be read. */
+const CHECK_NOTICED_AFTER_MS = 350;
 const OPPOSITE: Record<PlayerColor, PlayerColor> = {
   white: "black",
   black: "white",
@@ -63,13 +70,14 @@ const squaresOf = (uci: string) => ({
 
 function feedbackFor(
   session: PracticeSession,
+  step: PracticeSession["step"],
   position: PracticePosition,
 ): PracticeFeedback {
-  if (session.step === "revealed") return describeSolution(position);
-  if (session.step === "answered" && session.judgement) {
+  if (step === "revealed") return describeSolution(position);
+  if (step === "answered" && session.judgement) {
     return describeJudgement(position, session.judgement);
   }
-  if (session.step === "checking" && session.attemptUci) {
+  if (step === "checking" && session.attemptUci) {
     const move = applyUci(position.move.fenBefore, session.attemptUci);
     return {
       tone: "neutral",
@@ -236,7 +244,13 @@ export function PracticeSitting({
           tone: id,
         }))
       : [];
-  const feedback = feedbackFor(session, position);
+  const checkIsSlow = useOverdue(
+    session.step === "checking",
+    CHECK_NOTICED_AFTER_MS,
+  );
+  const shownStep =
+    session.step === "checking" && !checkIsSlow ? "attempting" : session.step;
+  const feedback = feedbackFor(session, shownStep, position);
   const onMove = exploration
     ? (next: BoardMove) => explore((state) => playMove(state, next.uci))
     : session.step === "attempting"
@@ -275,31 +289,18 @@ export function PracticeSitting({
             highlight={hint}
             onMove={onMove}
           />
-          <div className={workspace.navigation}>
+          <BoardControls>
             {exploration ? (
-              <>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => explore((state) => stepAlong(state, -1))}
-                  disabled={exploration.index === 0}
-                  aria-keyshortcuts="ArrowLeft"
-                >
-                  Previous
-                </button>
-                <p className={styles.place}>
-                  {explored ? explored.label : `Before move ${move.moveNumber}`}
-                </p>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => explore((state) => stepAlong(state, 1))}
-                  disabled={exploration.index >= steps.length}
-                  aria-keyshortcuts="ArrowRight"
-                >
-                  Next
-                </button>
-              </>
+              <StepControls
+                place={
+                  explored ? explored.label : `Before move ${move.moveNumber}`
+                }
+                atStart={exploration.index === 0}
+                atEnd={exploration.index >= steps.length}
+                onStep={(offset) =>
+                  explore((state) => stepAlong(state, offset))
+                }
+              />
             ) : (
               <MoveEntry
                 fen={move.fenBefore}
@@ -308,16 +309,12 @@ export function PracticeSitting({
                 onMove={answer}
               />
             )}
-            <button
-              type="button"
-              className="button button-quiet"
-              aria-label={`Flip board. Current orientation: ${orientation}`}
-              aria-pressed={orientation !== side}
-              onClick={() => setOrientation((color) => OPPOSITE[color])}
-            >
-              Flip
-            </button>
-          </div>
+            <FlipButton
+              orientation={orientation}
+              flipped={orientation !== side}
+              onFlip={() => setOrientation((color) => OPPOSITE[color])}
+            />
+          </BoardControls>
         </section>
         <div className={`${workspace.side} ${styles.panel}`}>
           <div className={styles.progress}>
@@ -326,7 +323,7 @@ export function PracticeSitting({
               Position {session.index + 1} of {session.positions.length}
             </p>
           </div>
-          <div className={styles.feedback} data-step={session.step}>
+          <div className={styles.feedback}>
             <div role="status" data-tone={feedback.tone}>
               <h2>{feedback.headline}</h2>
               <p>{feedback.detail}</p>
@@ -345,7 +342,7 @@ export function PracticeSitting({
                 </button>
               ) : (
                 <>
-                  {session.step === "answered" && (
+                  {shownStep === "answered" && (
                     <button
                       ref={primaryRef}
                       type="button"
@@ -355,7 +352,7 @@ export function PracticeSitting({
                       Try again
                     </button>
                   )}
-                  {session.step === "checking" && (
+                  {shownStep === "checking" && (
                     <button
                       type="button"
                       className="button"
@@ -364,7 +361,7 @@ export function PracticeSitting({
                       Take back
                     </button>
                   )}
-                  {session.step === "attempting" && (
+                  {shownStep === "attempting" && (
                     <button
                       type="button"
                       className="button"
@@ -411,6 +408,20 @@ export function PracticeSitting({
       </div>
     </main>
   );
+}
+
+/** Whether something has been going on for longer than the given time. */
+function useOverdue(active: boolean, afterMs: number): boolean {
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => setOverdue(true), afterMs);
+    return () => {
+      clearTimeout(timer);
+      setOverdue(false);
+    };
+  }, [active, afterMs]);
+  return active && overdue;
 }
 
 /**
