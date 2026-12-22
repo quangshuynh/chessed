@@ -201,7 +201,9 @@ describe("a practice position", () => {
     const library = createLibrary();
     open(library, await reviewedGame(library, "Bob"));
     await screen.findByText("Position 1 of 2");
-    expect(document.title).toBe("Practice: Alice vs Bob | Chessed");
+    await waitFor(() =>
+      expect(document.title).toBe("Practice: Alice vs Bob | Chessed"),
+    );
   });
 
   it("starts before the mistake, from the player's side, without giving it away", async () => {

@@ -10,7 +10,15 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 import { EngineInitializationError } from "@/lib/analysis/errors";
 import { parsePgnToReviewGame } from "@/lib/chess/pgn";
@@ -230,12 +238,12 @@ describe("review-page analysis workflow", () => {
     document.title = "Review | Chessed";
     const { unmount } = renderPage();
     await loaded();
-    expect(document.title).toBe("Alice vs Bob | Chessed");
+    await waitFor(() => expect(document.title).toBe("Alice vs Bob | Chessed"));
     unmount();
     expect(document.title).toBe("Review | Chessed");
 
     const next = renderPage();
-    await loaded();
+    await waitFor(() => expect(document.title).toBe("Alice vs Bob | Chessed"));
     // The next page brings its own title before this one is gone.
     document.title = "Library | Chessed";
     next.unmount();
@@ -1363,12 +1371,12 @@ function boardFen() {
 }
 
 function activeKeydownListeners(spy: {
-  add: ReturnType<typeof vi.spyOn>;
-  remove: ReturnType<typeof vi.spyOn>;
+  add: MockInstance<typeof window.addEventListener>;
+  remove: MockInstance<typeof window.removeEventListener>;
 }) {
-  const count = (mock: ReturnType<typeof vi.spyOn>) =>
-    mock.mock.calls.filter(([type]) => type === "keydown").length;
-  return count(spy.add) - count(spy.remove);
+  const count = (calls: readonly (readonly unknown[])[]) =>
+    calls.filter(([type]) => type === "keydown").length;
+  return count(spy.add.mock.calls) - count(spy.remove.mock.calls);
 }
 
 describe("keyboard move navigation", () => {
