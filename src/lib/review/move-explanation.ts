@@ -311,8 +311,8 @@ function boundedPrincipalVariation(
   return { text: formatted.text, plyCount: formatted.sanMoves.length };
 }
 
-/** Collect every authoritative fact an explanation may use. Invents nothing. */
-export function deriveExplanationEvidence(move: ReviewMove): ExplanationFacts {
+/** Every fact except the best line, which takes a replay to write out. */
+function deriveFactsWithoutLine(move: ReviewMove): ExplanationFacts {
   const ordinary =
     move.classification.status === "classified"
       ? move.classification.classification
@@ -369,6 +369,14 @@ export function deriveExplanationEvidence(move: ReviewMove): ExplanationFacts {
     candidateSeparation:
       move.specialClassification?.evidence.candidateOutcomeSeparation ?? null,
     candidateCount: move.specialClassification?.evidence.candidateCount ?? null,
+    principalVariation: null,
+  };
+}
+
+/** Collect every authoritative fact an explanation may use. Invents nothing. */
+export function deriveExplanationEvidence(move: ReviewMove): ExplanationFacts {
+  return {
+    ...deriveFactsWithoutLine(move),
     principalVariation: boundedPrincipalVariation(move),
   };
 }
@@ -849,12 +857,13 @@ function buildEvidence(
  * evidence always yields the same reason, summary, and details.
  */
 export function explainMove(move: ReviewMove): MoveExplanation {
-  const facts = deriveExplanationEvidence(move);
+  const facts = deriveFactsWithoutLine(move);
   const reason = selectPrimaryExplanation(facts);
+  if (PRINCIPAL_VARIATION_REASONS.includes(reason)) {
+    facts.principalVariation = boundedPrincipalVariation(move);
+  }
   const { summary, details } = formatExplanation(reason, facts);
-  const showLine =
-    facts.principalVariation !== null &&
-    PRINCIPAL_VARIATION_REASONS.includes(reason);
+  const showLine = facts.principalVariation !== null;
   // The line already opens with the engine's top choice, so naming it twice adds
   // nothing; the line is the more concrete of the two.
   const withoutBestMove = showLine

@@ -9,10 +9,7 @@ import {
   buildWholeGameReview,
   type WholeGameReview,
 } from "@/lib/review/game-review";
-import {
-  evaluateSpecialMove,
-  isGreatConfirmationCandidate,
-} from "@/lib/review/special-classification";
+import { needsGreatConfirmation } from "@/lib/review/special-classification";
 
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return (
@@ -83,8 +80,8 @@ export async function reviewGame(input: {
   }
   input.signal?.throwIfAborted();
   const enriched = buildWholeGameReview({ game: input.game, positions });
-  const confirmations = enriched.moves.filter((move) => {
-    const audit = evaluateSpecialMove({
+  const confirmations = enriched.moves.filter((move) =>
+    needsGreatConfirmation({
       fenBefore: move.fenBefore,
       playedMoveUci: move.uci,
       player: move.player,
@@ -92,9 +89,8 @@ export async function reviewGame(input: {
       analysisBefore: move.analysisBefore,
       analysisAfter: move.analysisAfter,
       terminalResult: move.terminalOutcome?.result ?? null,
-    });
-    return isGreatConfirmationCandidate(audit);
-  });
+    }),
+  );
   total += confirmations.length;
   if (confirmations.length > 0) report("confirmation");
   for (const move of confirmations) {
@@ -142,5 +138,7 @@ export async function reviewGame(input: {
     report("confirmation");
   }
   input.signal?.throwIfAborted();
+  // Nothing was confirmed, so this review still matches the evidence.
+  if (confirmations.length === 0) return enriched;
   return buildWholeGameReview({ game: input.game, positions });
 }

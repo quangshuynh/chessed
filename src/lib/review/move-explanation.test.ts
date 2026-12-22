@@ -592,6 +592,47 @@ describe("special classification explanations", () => {
     ]);
   });
 
+  it("explains a missed forcing move with the retained line", () => {
+    const fen = "6k1/6pp/8/8/8/8/5PPP/R5K1 w - - 0 1";
+    const pgn = `[SetUp "1"]\n[FEN "${fen}"]\n[Result "*"]\n\n1. Kf1 Kf7 *`;
+    const explanation = explainPly(pgn, 1, (game) => [
+      analyzed(game, 0, cp(300), {
+        candidates: [
+          candidate(1, "a1a8", cp(300), ["a1a8", "g8f7"]),
+          candidate(2, "g1f1", cp(-20)),
+        ],
+      }),
+      analyzed(game, 1, cp(-20)),
+    ]);
+    expect(explanation.reason).toBe("missed-forcing-resource");
+    expect(explanation.details).toEqual([
+      "The position moves from +3.00 to -0.20.",
+      "Best line: 1. Ra8+ Kf7",
+    ]);
+    expect(explanation.evidence).toContainEqual({
+      kind: "principal-variation",
+      text: "1. Ra8+ Kf7",
+      plyCount: 2,
+    });
+  });
+
+  it("keeps the retained line among the facts when no wording quotes it", () => {
+    const { review } = reviewFor(OPENING, (game) => [
+      analyzed(game, 0, cp(30), {
+        candidates: [candidate(1, "e2e4", cp(30), ["e2e4", "e7e5"])],
+      }),
+      analyzed(game, 1, cp(30)),
+    ]);
+    const [move] = review.moves;
+    expect(deriveExplanationEvidence(move).principalVariation).toEqual({
+      text: "1. e4 e5",
+      plyCount: 2,
+    });
+    expect(explainMove(move).evidence).not.toContainEqual(
+      expect.objectContaining({ kind: "principal-variation" }),
+    );
+  });
+
   it("explains a missed material win with the material the line wins", () => {
     const fen = "4k3/8/8/3q4/8/8/8/3QK3 w - - 0 1";
     const pgn = `[SetUp "1"]\n[FEN "${fen}"]\n[Result "*"]\n\n1. Ke2 Qd4 *`;
