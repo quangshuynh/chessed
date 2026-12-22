@@ -186,8 +186,15 @@ describe("reading saved games back", () => {
     ["a negative length", { ...valid, plyCount: -1 }],
     ["an unreadable timestamp", { ...valid, importedAt: "yesterday" }],
     ["a script link", { ...valid, url: "javascript:alert(1)" }],
-    ["a broken review summary", { ...valid, review: { key: 1 } }],
   ])("rejects %s", (_name, value) => {
     expect(parseSavedGame(value)).toBeNull();
+  });
+
+  it("gives up a broken review summary, not the game it belongs to", () => {
+    const favorite = { ...valid, favorite: true };
+    expect(parseSavedGame({ ...favorite, review: { key: 1 } })).toEqual({
+      ...favorite,
+      review: null,
+    });
   });
 });

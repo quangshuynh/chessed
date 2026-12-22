@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  buildEvaluationGraph,
+  toEvaluationTrace,
+} from "@/lib/review/evaluation-graph";
 import type { WholeGameReview } from "@/lib/review/game-review";
 import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
 
@@ -175,6 +179,10 @@ describe("review summary for the library", () => {
       white: { blunders: 0, mistakes: 0, misses: 0, practicePlies: [] },
       black: { blunders: 1, mistakes: 0, misses: 0, practicePlies: [6] },
     });
+    expect(summary.evaluationTrace).toEqual(
+      toEvaluationTrace(buildEvaluationGraph(review)),
+    );
+    expect(summary.evaluationTrace).toHaveLength(review.moves.length + 1);
     expect(summary.white.accuracy).toBe(review.accuracy.white.value);
     expect(summary.black.accuracy).toBe(review.accuracy.black.value);
   });

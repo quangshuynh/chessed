@@ -57,6 +57,7 @@ function entry(input: {
           completedAt: NOW,
           evidenceBytes: 100,
           summaryVersion: REVIEW_SUMMARY_VERSION,
+          evaluationTrace: [0, 2, 1],
           white: player(input.reviewed[0], input.reviewed[1]),
           black: player(input.reviewed[2], input.reviewed[3]),
         }

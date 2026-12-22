@@ -5,6 +5,7 @@ import {
   type TimeClass,
 } from "@/lib/chess/time-control";
 import type { ParsedReviewGame } from "@/lib/chess/types";
+import { EVALUATION_TRACE_BOUND } from "@/lib/review/evaluation-graph";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import type {
   ReviewSessionPayload,
@@ -42,6 +43,8 @@ export interface SavedReviewSummary {
   evidenceBytes: number | null;
   /** Derivation versions; numbers from any other version are not shown. */
   summaryVersion: string;
+  /** One plotted value per position, so a list can draw the whole game. */
+  evaluationTrace: (number | null)[];
   white: SavedPlayerReview;
   black: SavedPlayerReview;
 }
@@ -233,6 +236,13 @@ const REVIEW_SHAPE: Shape<SavedReviewSummary> = {
   completedAt: timestamp,
   evidenceBytes: nullable(count),
   summaryVersion: text,
+  evaluationTrace: (value) =>
+    Array.isArray(value) &&
+    value.every(
+      (point) =>
+        point === null ||
+        (Number.isInteger(point) && Math.abs(point) <= EVALUATION_TRACE_BOUND),
+    ),
   white: matches(PLAYER_REVIEW_SHAPE),
   black: matches(PLAYER_REVIEW_SHAPE),
 };
@@ -271,7 +281,11 @@ const isSavedGame = matches(GAME_SHAPE);
  * Chessed versions, and disk faults can all change it.
  */
 export function parseSavedGame(value: unknown): SavedGame | null {
-  return isSavedGame(value) ? (value as SavedGame) : null;
+  if (isSavedGame(value)) return value as SavedGame;
+  if (typeof value !== "object" || value === null) return null;
+  // A summary can always be derived again, so losing one never costs the game.
+  const withoutSummary = { ...value, review: null };
+  return isSavedGame(withoutSummary) ? (withoutSummary as SavedGame) : null;
 }
 
 /**

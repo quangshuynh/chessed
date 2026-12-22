@@ -5,6 +5,11 @@ import {
 import type { ParsedReviewGame } from "@/lib/chess/types";
 import { ACCURACY_METHODOLOGY_VERSION } from "@/lib/review/accuracy";
 import {
+  buildEvaluationGraph,
+  EVALUATION_TRACE_VERSION,
+  toEvaluationTrace,
+} from "@/lib/review/evaluation-graph";
+import {
   buildWholeGameReview,
   REVIEW_METHODOLOGY_VERSION,
   type WholeGameReview,
@@ -135,6 +140,7 @@ export const REVIEW_SUMMARY_VERSION = [
   REVIEW_METHODOLOGY_VERSION,
   ACCURACY_METHODOLOGY_VERSION,
   TRAINING_METHODOLOGY_VERSION,
+  EVALUATION_TRACE_VERSION,
 ].join("+");
 
 function summarizePlayer(
@@ -171,6 +177,7 @@ export function summarizeReview(input: {
     completedAt: input.analysis.completedAt,
     evidenceBytes: input.analysis.evidence.length,
     summaryVersion: REVIEW_SUMMARY_VERSION,
+    evaluationTrace: toEvaluationTrace(buildEvaluationGraph(input.review)),
     white: summarizePlayer(input.review, "white"),
     black: summarizePlayer(input.review, "black"),
   };
