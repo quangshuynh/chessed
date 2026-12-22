@@ -48,6 +48,19 @@ export function legalMovesFrom(fen: string, square: string): BoardMove[] {
     .map(toBoardMove);
 }
 
+/** Every legal move, grouped by the square it starts from. */
+export function legalMovesBySquare(
+  fen: string,
+): ReadonlyMap<string, readonly BoardMove[]> {
+  const bySquare = new Map<string, BoardMove[]>();
+  for (const move of load(fen)?.moves({ verbose: true }) ?? []) {
+    const known = bySquare.get(move.from);
+    if (known) known.push(toBoardMove(move));
+    else bySquare.set(move.from, [toBoardMove(move)]);
+  }
+  return bySquare;
+}
+
 /** Plays one exact move, or returns null when the rules do not allow it. */
 export function applyUci(fen: string, uci: string): BoardMove | null {
   const move = legalMovesFrom(fen, uci.slice(0, 2)).find(

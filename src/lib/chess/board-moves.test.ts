@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyUci,
+  legalMovesBySquare,
   legalMovesFrom,
   parseMoveText,
   positionStatus,
@@ -54,6 +55,15 @@ describe("moves offered on the board", () => {
       "r",
     ]);
     expect(moves.every(({ to }) => to === "a8")).toBe(true);
+  });
+
+  it("groups all moves of a position by their starting square", () => {
+    const moves = legalMovesBySquare(START);
+    expect([...moves.keys()].sort()).toEqual(
+      [..."abcdefgh".split("").map((file) => `${file}2`), "b1", "g1"].sort(),
+    );
+    expect(moves.get("g1")).toEqual(legalMovesFrom(START, "g1"));
+    expect(legalMovesBySquare("not a position").size).toBe(0);
   });
 
   it("returns nothing for a position it cannot read", () => {
