@@ -10,6 +10,7 @@ export interface ReviewSessionSummary {
   result?: string;
   playerColor?: "white" | "black";
   timeControl?: string;
+  timeClass?: string;
   date?: string;
   url?: string;
 }

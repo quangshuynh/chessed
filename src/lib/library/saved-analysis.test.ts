@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+
+import type { WholeGameReview } from "@/lib/review/game-review";
+import { cp, mate, scriptedReview } from "@/test-support/review-fixtures";
+
+import { analysisCacheKey } from "./analysis-profile";
+import { identifyGame } from "./identity";
+import {
+  decodeAnalysis,
+  encodeAnalysis,
+  summarizeReview,
+  type SavedAnalysis,
+} from "./saved-analysis";
+import { sha256Hex } from "./sha256";
+
+const COMPLETED = "2026-10-04T12:00:00.000Z";
+
+const { game, review } = scriptedReview(
+  "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7#",
+  [
+    cp(30),
+    cp(30),
+    cp(20),
+    cp(20),
+    cp(0),
+    [
+      [cp(0), "g6 Qf3 Nf6"],
+      [cp(20), "Qe7 Nf3"],
+      [cp(35), "Qf6 Nf3"],
+    ],
+    mate(1),
+  ],
+);
+const { contentKey } = identifyGame({ game });
+
+function encode(target: WholeGameReview = review): SavedAnalysis {
+  const record = encodeAnalysis({
+    contentKey,
+    review: target,
+    completedAt: COMPLETED,
+  });
+  if (!record) throw new Error("The review should be storable.");
+  return record;
+}
+
+const decode = (value: unknown) => decodeAnalysis({ value, contentKey, game });
+
+/** Re-signs a tampered record, so only deeper validation can reject it. */
+function resigned(record: SavedAnalysis, evidence: string): SavedAnalysis {
+  return {
+    ...record,
+    evidence,
+    checksum: sha256Hex(`${record.key}\n${evidence}`),
+  };
+}
+
+describe("storing engine evidence", () => {
+  it("rebuilds an identical review from raw observations alone", () => {
+    const record = structuredClone(encode());
+    expect(record.key).toBe(analysisCacheKey(contentKey));
+    // Derived results are recomputed, never read back.
+    expect(record.evidence).not.toMatch(/blunder|accuracy|classification/);
+    expect(decode(record)).toEqual(review);
+  });
+
+  it("refuses evidence with gaps", () => {
+    const partial: WholeGameReview = {
+      ...review,
+      moves: review.moves.map((move, index) =>
+        index === 2 ? { ...move, analysisAfter: null } : move,
+      ),
+    };
+    expect(
+      encodeAnalysis({ contentKey, review: partial, completedAt: COMPLETED }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["another engine", { engine: { name: "Other", version: "18" } }],
+    [
+      "another engine version",
+      { engine: { name: "Stockfish 18 Lite WASM", version: "19" } },
+    ],
+    [
+      "another search budget",
+      {
+        limit: {
+          requested: { kind: "depth" as const, value: 8 },
+          achievedDepth: 8,
+        },
+      },
+    ],
+  ])("refuses evidence from %s", (_name, change) => {
+    const foreign: WholeGameReview = {
+      ...review,
+      moves: review.moves.map((move, index) =>
+        index === 0 && move.analysisAfter
+          ? { ...move, analysisAfter: { ...move.analysisAfter, ...change } }
+          : move,
+      ),
+    };
+    expect(
+      encodeAnalysis({ contentKey, review: foreign, completedAt: COMPLETED }),
+    ).toBeNull();
+  });
+});
+
+describe("reading engine evidence back", () => {
+  it.each<[string, (record: SavedAnalysis) => unknown]>([
+    ["nothing", () => undefined],
+    ["a record without evidence", (r) => ({ ...r, evidence: undefined })],
+    [
+      "one altered character",
+      (r) => ({
+        ...r,
+        evidence: r.evidence.replace('"value":20', '"value":21'),
+      }),
+    ],
+    [
+      "truncated evidence",
+      (r) => ({
+        ...r,
+        evidence: r.evidence.slice(0, -40),
+      }),
+    ],
+    [
+      "evidence filed under another game",
+      (r) => ({
+        ...r,
+        key: analysisCacheKey("0".repeat(32)),
+      }),
+    ],
+    [
+      "evidence for another engine profile",
+      (r) => ({
+        ...r,
+        key: `${contentKey}.0123456789abcdef`,
+      }),
+    ],
+    ["an unreadable completion time", (r) => ({ ...r, completedAt: "soon" })],
+    ["signed text that is not JSON", (r) => resigned(r, "not json")],
+    ["signed JSON of the wrong shape", (r) => resigned(r, '{"a":1}')],
+    [
+      "signed evidence with a missing position",
+      (r) => resigned(r, JSON.stringify(JSON.parse(r.evidence).slice(1))),
+    ],
+    [
+      "signed evidence with an illegal best move",
+      (r) =>
+        resigned(
+          r,
+          r.evidence.replace('"bestMoveUci":"e2e4"', '"bestMoveUci":"e2e5"'),
+        ),
+    ],
+  ])("rejects %s", (_name, tamper) => {
+    expect(decode(tamper(encode()))).toBeNull();
+  });
+
+  it("does not apply one game's evidence to another", () => {
+    const other = scriptedReview("1. d4 d5", [cp(1), cp(1), cp(1)]);
+    expect(
+      decodeAnalysis({ value: encode(), contentKey, game: other.game }),
+    ).toBeNull();
+  });
+});
+
+describe("review summary for the library", () => {
+  it("counts each player's errors and practice positions", () => {
+    const record = encode();
+    const summary = summarizeReview({ review, analysis: record });
+    expect(summary).toMatchObject({
+      analysisKey: record.key,
+      completedAt: COMPLETED,
+      evidenceBytes: record.evidence.length,
+      white: { blunders: 0, mistakes: 0, misses: 0, practicePlies: [] },
+      black: { blunders: 1, mistakes: 0, misses: 0, practicePlies: [6] },
+    });
+    expect(summary.white.accuracy).toBe(review.accuracy.white.value);
+    expect(summary.black.accuracy).toBe(review.accuracy.black.value);
+  });
+});
