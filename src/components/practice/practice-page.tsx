@@ -28,7 +28,7 @@ import {
   toEvaluationTrace,
 } from "@/lib/review/evaluation-graph";
 import type { WholeGameReview } from "@/lib/review/game-review";
-import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { EngineFactory } from "@/lib/review/interfaces";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import { playNavigationSound } from "@/lib/review/navigation-sound";
 import {
@@ -61,7 +61,7 @@ export interface PracticePageProps {
   side?: PlayerColor;
   library?: GameLibrary;
   sessionReader?: (sessionId: string) => ReviewSessionPayload | undefined;
-  analyzerFactory?: () => EngineAnalyzer;
+  analyzerFactory?: EngineFactory;
   reviewRunner?: typeof reviewGame;
   soundPlayer?: typeof playNavigationSound;
 }

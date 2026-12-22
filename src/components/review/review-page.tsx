@@ -33,7 +33,7 @@ import { progressThrough } from "@/lib/library/library-query";
 import type { SavedGame } from "@/lib/library/saved-game";
 import { buildEvaluationGraph } from "@/lib/review/evaluation-graph";
 import { summarizeGame } from "@/lib/review/game-summary";
-import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { EngineFactory } from "@/lib/review/interfaces";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import { playNavigationSound } from "@/lib/review/navigation-sound";
 import {
@@ -76,7 +76,7 @@ export interface ReviewPageProps {
   initialPly?: number;
   library?: GameLibrary;
   sessionReader?: (sessionId: string) => ReviewSessionPayload | undefined;
-  analyzerFactory?: () => EngineAnalyzer;
+  analyzerFactory?: EngineFactory;
   reviewRunner?: typeof reviewGame;
   profileLoader?: (username: string) => Promise<ChessComPlayerProfile>;
   soundPlayer?: typeof playNavigationSound;

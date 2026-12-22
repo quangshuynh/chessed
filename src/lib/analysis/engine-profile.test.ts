@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import packageLock from "../../../package-lock.json";
 
-import { ENGINE_BUILD, REVIEW_SEARCH_PLAN, WORKER_URL } from "./engine-profile";
+import {
+  ENGINE_BUILD,
+  ENGINE_FILES,
+  REVIEW_SEARCH_PLAN,
+  WORKER_URL,
+} from "./engine-profile";
 
 const publicFile = (url: string) =>
   readFileSync(path.join(process.cwd(), "public", url));
@@ -16,10 +21,18 @@ describe("engine profile", () => {
   // the vendored files without updating the profile would silently serve old
   // evidence as if the new engine had produced it.
   it("describes the engine files Chessed actually ships", () => {
-    const wasm = publicFile(WORKER_URL.replace(/\.js$/, ".wasm"));
+    const wasm = publicFile(ENGINE_FILES.wasm);
     expect(createHash("sha256").update(wasm).digest("hex")).toBe(
       ENGINE_BUILD.wasmSha256,
     );
+  });
+
+  it("starts those files, and tells them where the engine lies", () => {
+    const [starter, engine] = WORKER_URL.split("#");
+    expect(publicFile(starter).toString()).toContain(
+      `importScripts("${ENGINE_FILES.loader}")`,
+    );
+    expect(decodeURIComponent(engine)).toBe(ENGINE_FILES.wasm);
   });
 
   it("names the installed stockfish package release", () => {

@@ -5,9 +5,16 @@
  * evidence, so a change here can never leave an old analysis looking current.
  */
 
-export const WORKER_URL = "/stockfish/stockfish-18-lite-single.js";
-
 /** The unmodified files vendored in `public/stockfish`. */
+export const ENGINE_FILES = {
+  loader: "/stockfish/stockfish-18-lite-single.js",
+  wasm: "/stockfish/stockfish-18-lite-single.wasm",
+} as const;
+
+/** Chessed's own starter; the loader reads the engine's address after "#". */
+export const WORKER_URL = `/stockfish-worker.js#${encodeURIComponent(ENGINE_FILES.wasm)}`;
+
+/** What those files are. */
 export const ENGINE_BUILD = {
   /** Reported by the engine itself in its UCI `id name` line. */
   name: "Stockfish 18 Lite WASM",

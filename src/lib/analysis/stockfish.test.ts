@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InvalidFenError } from "@/lib/analysis/errors";
 import { StockfishAnalyzer, type UciWorker } from "@/lib/analysis/stockfish";
@@ -151,5 +151,101 @@ describe("StockfishAnalyzer", () => {
       }),
     ).rejects.toBeInstanceOf(RangeError);
     expect(worker.commands).toHaveLength(0);
+  });
+});
+
+describe("starting the engine", () => {
+  const FEN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+
+  /** Says nothing until its engine file has arrived, like the real one. */
+  class DownloadingWorker extends FakeWorker {
+    private arrived = false;
+    private readonly waiting: string[] = [];
+
+    postMessage(message: string): void {
+      if (this.arrived) super.postMessage(message);
+      else this.waiting.push(message);
+    }
+
+    finishDownload(): void {
+      this.arrived = true;
+      for (const message of this.waiting) super.postMessage(message);
+    }
+  }
+
+  function startSlowly(signal?: AbortSignal) {
+    vi.useFakeTimers();
+    const worker = new DownloadingWorker();
+    let report: (share: number) => void = () => undefined;
+    const heard: number[] = [];
+    const analyzer = new StockfishAnalyzer({
+      createWorker: (onDownload) => {
+        report = onDownload;
+        return worker;
+      },
+      onLoading: (share) => heard.push(share),
+      timeoutMs: 30_000,
+    });
+    const analysis = analyzer.analyzePosition({ fen: FEN, signal });
+    const outcome = analysis.then(
+      ({ bestMoveUci }) => bestMoveUci,
+      (error: Error) => error.name,
+    );
+    return {
+      analyzer,
+      heard,
+      outcome,
+      report: (share: number) => report(share),
+      worker,
+    };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it("waits for a slow download as long as it moves forward", async () => {
+    const { outcome, report, worker } = startSlowly();
+    for (const share of [0.2, 0.4, 0.6, 0.8, 1]) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      report(share);
+    }
+    worker.finishDownload();
+    await expect(outcome).resolves.toBe("e2e4");
+  });
+
+  it("gives up on a download that stands still", async () => {
+    const { outcome, report, worker } = startSlowly();
+    await vi.advanceTimersByTimeAsync(20_000);
+    report(0.5);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(outcome).resolves.toBe("EngineInitializationError");
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it("passes on how much has arrived, but not after giving up", async () => {
+    const { heard, outcome, report } = startSlowly();
+    await vi.advanceTimersByTimeAsync(10_000);
+    report(0.25);
+    report(0.5);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await outcome;
+    report(0.75);
+    expect(heard).toEqual([0.25, 0.5]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("skips a search that was called off while the engine loaded", async () => {
+    const controller = new AbortController();
+    const { analyzer, outcome, worker } = startSlowly(controller.signal);
+    await vi.advanceTimersByTimeAsync(1_000);
+    controller.abort();
+    const next = analyzer.analyzePosition({ fen: FEN });
+    worker.finishDownload();
+    await expect(outcome).resolves.toBe("AbortError");
+    await expect(next).resolves.toMatchObject({ bestMoveUci: "e2e4" });
+    const searches = worker.commands.filter((line) => line.startsWith("go "));
+    expect(searches).toHaveLength(1);
+    expect(worker.terminate).not.toHaveBeenCalled();
   });
 });

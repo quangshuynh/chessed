@@ -1,4 +1,6 @@
 import { PracticeLink } from "@/components/practice/practice-link";
+import { useOverdue } from "@/components/use-overdue";
+import type { GameAnalysisProgress } from "@/lib/analysis/game";
 import type { SavedGame } from "@/lib/library/saved-game";
 import type { PlayerColor } from "@/lib/review/move-quality";
 
@@ -12,9 +14,12 @@ import {
 import type { FoundGame, GameReviewState } from "./use-game-review";
 
 const KEPT_NOTE = "This is still the saved review.";
+/** Most loads are over before a message about them could be read. */
+const LOADING_NOTICED_AFTER_MS = 350;
 
 function statusText(
   state: GameReviewState,
+  loading: number | null,
   tabReason: Parameters<typeof describeOrigin>[1],
 ): string | null {
   switch (state.status) {
@@ -25,7 +30,9 @@ function statusText(
         ? describeUnusable(state.unusable)
         : "Engine review has not been run.";
     case "running":
-      return "Stockfish is analyzing this game in your browser.";
+      return loading === null
+        ? "Stockfish is analyzing this game in your browser."
+        : "Stockfish is loading into your browser. The analysis follows right after.";
     case "cancelled":
       return "Analysis was cancelled. No partial review was kept.";
     case "failed":
@@ -43,6 +50,32 @@ function failureText(state: GameReviewState): string | null {
   return state.status === "complete" && state.interruption?.status === "failed"
     ? `${state.interruption.message} ${KEPT_NOTE}`
     : null;
+}
+
+function RunProgress({
+  loading,
+  progress: { completedPositions, totalPositions },
+}: {
+  loading: number | null;
+  progress: GameAnalysisProgress;
+}) {
+  return loading === null ? (
+    <>
+      <progress
+        aria-label={`Analyzing ${completedPositions} of ${totalPositions} steps`}
+        value={completedPositions}
+        max={Math.max(totalPositions, 1)}
+      />
+      <p>
+        Analyzing {completedPositions} / {totalPositions} steps
+      </p>
+    </>
+  ) : (
+    <>
+      <progress aria-label="Loading Stockfish" value={loading} max={100} />
+      <p>Loading Stockfish, {loading}%</p>
+    </>
+  );
 }
 
 function PracticeOffers({
@@ -99,7 +132,10 @@ export function ReviewStatus({
   onCancel: () => void;
 }) {
   const tabReason = found.home === "tab" ? found.tabReason : null;
-  const text = statusText(state, tabReason);
+  const loading = state.status === "running" ? state.loading : null;
+  const loadingIsSlow = useOverdue(loading !== null, LOADING_NOTICED_AFTER_MS);
+  const shownLoading = loadingIsSlow ? loading : null;
+  const text = statusText(state, shownLoading, tabReason);
   const failure = failureText(state);
   return (
     <div className={styles.status}>
@@ -121,15 +157,7 @@ export function ReviewStatus({
       )}
       {state.status === "running" && (
         <div className={styles.progress}>
-          <progress
-            aria-label={`Analyzing ${state.progress.completedPositions} of ${state.progress.totalPositions} steps`}
-            value={state.progress.completedPositions}
-            max={Math.max(state.progress.totalPositions, 1)}
-          />
-          <p>
-            Analyzing {state.progress.completedPositions} /{" "}
-            {state.progress.totalPositions} steps
-          </p>
+          <RunProgress loading={shownLoading} progress={state.progress} />
           <button type="button" className="button" onClick={onCancel}>
             Cancel analysis
           </button>

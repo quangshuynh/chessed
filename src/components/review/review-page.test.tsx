@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { EngineInitializationError } from "@/lib/analysis/errors";
 import { parsePgnToReviewGame } from "@/lib/chess/pgn";
 import { GameLibrary } from "@/lib/library/game-library";
 import { createMemoryStorage } from "@/lib/library/memory-storage";
@@ -20,7 +21,11 @@ import {
   type WholeGameReview,
 } from "@/lib/review/game-review";
 import { renderReviewReport } from "@/lib/review/markdown-report";
-import type { EngineAnalyzer, EngineEvaluation } from "@/lib/review/interfaces";
+import type {
+  EngineAnalyzer,
+  EngineEvaluation,
+  EngineFactory,
+} from "@/lib/review/interfaces";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
 
 import { ReviewPage } from "./review-page";
@@ -185,7 +190,7 @@ function analyzer() {
 function renderPage(
   options: {
     reviewRunner?: typeof import("@/lib/analysis/review-game").reviewGame;
-    analyzerFactory?: () => EngineAnalyzer;
+    analyzerFactory?: EngineFactory;
     profileLoader?: (
       username: string,
     ) => Promise<import("@/lib/sources/chesscom/types").ChessComPlayerProfile>;
@@ -650,6 +655,49 @@ describe("review-page analysis workflow", () => {
     expect(runner).toHaveBeenCalledTimes(1);
     expect(factory).toHaveBeenCalledTimes(1);
     await act(async () => resolve(fakeReview()));
+  });
+
+  it("says how far Stockfish has loaded once that takes a while", async () => {
+    let report: (share: number) => void = () => undefined;
+    const pending = Promise.withResolvers<WholeGameReview>();
+    renderPage({
+      reviewRunner: () => pending.promise,
+      analyzerFactory: (options) => {
+        report = options?.onLoading ?? report;
+        return analyzer();
+      },
+    });
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Game" }));
+    const says = async (share: number, text: string) => {
+      act(() => report(share));
+      expect(await screen.findByText(text)).toBeTruthy();
+    };
+    act(() => report(0.12));
+    // Usually this is over in a blink, and a flash of other text is no help.
+    expect(screen.getByText("Analyzing 0 / 6 steps")).toBeTruthy();
+    await says(0.4299, "Loading Stockfish, 42%");
+    expect(
+      screen.getByRole("progressbar", { name: "Loading Stockfish" }),
+    ).toMatchObject({ value: 42, max: 100 });
+    expect(screen.getByText(/^Stockfish is loading/)).toBeTruthy();
+    await says(1, "Analyzing 0 / 6 steps");
+    expect(screen.getByText(/^Stockfish is analyzing/)).toBeTruthy();
+    await act(async () => pending.resolve(fakeReview()));
+    act(() => report(0.5));
+    expect(screen.queryByText(/Loading Stockfish/)).toBeNull();
+  });
+
+  it("blames the connection when Stockfish cannot be loaded", async () => {
+    const failure = new EngineInitializationError();
+    const runner = vi.fn().mockRejectedValue(failure);
+    renderPage({ reviewRunner: runner });
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Game" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Stockfish could not be loaded. Check your connection, then try again.",
+    );
+    expect(screen.getByRole("button", { name: "Analyze Again" })).toBeTruthy();
   });
 
   it("cancels without partial results, disposes, and permits retry", async () => {

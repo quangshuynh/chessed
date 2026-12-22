@@ -11,7 +11,7 @@ import type {
 import { openGame, type OpenedGame } from "@/lib/library/open-game";
 import type { SavedPractice } from "@/lib/library/saved-practice";
 import type { WholeGameReview } from "@/lib/review/game-review";
-import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { EngineAnalyzer, EngineFactory } from "@/lib/review/interfaces";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
 
@@ -38,7 +38,12 @@ export type Interruption =
 export type GameReviewState =
   | { status: "checking" }
   | { status: "idle"; unusable: UnusableReview | null }
-  | { status: "running"; progress: GameAnalysisProgress }
+  | {
+      status: "running";
+      progress: GameAnalysisProgress;
+      /** Percent of the engine that has arrived, or null once it is here. */
+      loading: number | null;
+    }
   | Interruption
   | {
       status: "complete";
@@ -70,7 +75,7 @@ const NO_PRACTICE: PracticeRecords = { white: null, black: null };
 
 function describeFailure(error: unknown): string {
   if (error instanceof Error && error.name === "EngineInitializationError") {
-    return "Stockfish could not start. Check that the engine files are available, then try again.";
+    return "Stockfish could not be loaded. Check your connection, then try again.";
   }
   if (error instanceof Error && error.name === "EngineTimeoutError") {
     return "Stockfish took too long to analyze a position. Please try again.";
@@ -140,7 +145,7 @@ export function useGameReview(options: {
   id: string;
   library: GameLibrary | null;
   readSession: (id: string) => ReviewSessionPayload | undefined;
-  analyzerFactory: () => EngineAnalyzer;
+  analyzerFactory: EngineFactory;
   reviewRunner: typeof reviewGame;
 }) {
   const { analyzerFactory, id, library, readSession, reviewRunner } = options;
@@ -252,18 +257,32 @@ export function useGameReview(options: {
     if (!library || !found || !review || runRef.current) return;
     const { game: savedGame, parsed: game } = found;
     const kept = review.status === "complete" && isKept(review) ? review : null;
+    const controller = new AbortController();
+    const isCurrent = () => runRef.current?.controller === controller;
+    let loading: number | null = null;
+    const onLoading = (share: number) => {
+      const percent = share < 1 ? Math.floor(share * 100) : null;
+      // Reports come far more often than there is something new to show.
+      if (!isCurrent() || percent === loading) return;
+      loading = percent;
+      update(({ review: shown }) =>
+        shown.status === "running"
+          ? { review: { ...shown, loading: percent } }
+          : {},
+      );
+    };
     let analyzer: EngineAnalyzer;
     try {
-      analyzer = analyzerFactory();
+      analyzer = analyzerFactory({ onLoading });
     } catch (error) {
       endWithout(kept, { status: "failed", message: describeFailure(error) });
       return;
     }
-    const run: Run = { controller: new AbortController(), analyzer, kept };
-    const isCurrent = () => runRef.current === run;
-    runRef.current = run;
+    runRef.current = { controller, analyzer, kept };
     const showProgress = (progress: GameAnalysisProgress) =>
-      update(() => ({ review: { status: "running", progress } }));
+      update(() => ({
+        review: { status: "running", progress, loading: null },
+      }));
     showProgress({
       phase: "analysis",
       completedPositions: 0,
@@ -275,7 +294,7 @@ export function useGameReview(options: {
       finished = await reviewRunner({
         game,
         analyzer,
-        signal: run.controller.signal,
+        signal: controller.signal,
         onProgress: (progress) => {
           if (isCurrent()) showProgress(progress);
         },

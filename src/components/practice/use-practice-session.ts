@@ -1,6 +1,6 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
-import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { EngineFactory } from "@/lib/review/interfaces";
 import {
   createPracticeEngine,
   type PracticeEngine,
@@ -19,7 +19,7 @@ import {
 export function usePracticeSession(options: {
   initialPositions: readonly PracticePosition[];
   gamePositions: readonly string[];
-  analyzerFactory: () => EngineAnalyzer;
+  analyzerFactory: EngineFactory;
   onOutcome: (ply: number, outcome: PracticeOutcome) => void;
 }) {
   const { analyzerFactory, gamePositions, onOutcome } = options;
@@ -29,6 +29,7 @@ export function usePracticeSession(options: {
     startPractice,
   );
   const engineRef = useRef<PracticeEngine | null>(null);
+  const [engineLoading, setEngineLoading] = useState(false);
   const reportedRef = useRef(0);
   const { attemptUci, index, positions, results, step } = session;
   const finished = step === "finished";
@@ -36,7 +37,10 @@ export function usePracticeSession(options: {
   // The engine lives exactly as long as there is something to judge.
   useEffect(() => {
     if (finished) return;
-    const engine = createPracticeEngine({ analyzerFactory });
+    const engine = createPracticeEngine({
+      analyzerFactory: () =>
+        analyzerFactory({ onLoading: (share) => setEngineLoading(share < 1) }),
+    });
     engineRef.current = engine;
     engine.prepare(positions[0].move.fenBefore);
     return () => {
@@ -78,5 +82,5 @@ export function usePracticeSession(options: {
     }
   }, [onOutcome, positions, results]);
 
-  return { session, dispatch, engineRef };
+  return { session, dispatch, engineRef, engineLoading };
 }

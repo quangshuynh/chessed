@@ -16,6 +16,7 @@ import { GameLibrary } from "@/lib/library/game-library";
 import { createMemoryStorage } from "@/lib/library/memory-storage";
 import type {
   EngineAnalyzer,
+  EngineFactory,
   PositionAnalysis,
   PositionAnalysisRequest,
 } from "@/lib/review/interfaces";
@@ -142,6 +143,7 @@ function open(
   options: {
     side?: "white" | "black";
     engine?: EngineAnalyzer;
+    onStart?: (options: Parameters<EngineFactory>[0]) => void;
     reviewRunner?: typeof import("@/lib/analysis/review-game").reviewGame;
   } = {},
 ) {
@@ -152,7 +154,10 @@ function open(
       side={options.side}
       library={library}
       sessionReader={() => undefined}
-      analyzerFactory={() => engine}
+      analyzerFactory={(started) => {
+        options.onStart?.(started);
+        return engine;
+      }}
       reviewRunner={options.reviewRunner ?? vi.fn()}
       soundPlayer={vi.fn()}
     />,
@@ -320,6 +325,31 @@ describe("a practice position", () => {
     await press("Show solution");
     await act(async () => pending.reject(new Error("too late")));
     expect(message()).toMatch(/Nc6/);
+  });
+});
+
+describe("while Stockfish is still loading", () => {
+  it("says what a slow check is waiting for", async () => {
+    const library = createLibrary();
+    const id = await reviewedGame(library, "Bob");
+    const pending = Promise.withResolvers<PositionAnalysis>();
+    let report: (share: number) => void = () => undefined;
+    open(library, id, {
+      engine: {
+        analyzePosition: () => pending.promise,
+        dispose: () => undefined,
+      },
+      onStart: (options) => {
+        report = options?.onLoading ?? report;
+      },
+    });
+    await answer("Qf6");
+    act(() => report(0.3));
+    await waitFor(() => expect(message()).toMatch(/Checking Qf6/));
+    expect(message()).toMatch(/still loading/);
+    act(() => report(1));
+    expect(message()).toMatch(/compares it/);
+    expect(message()).not.toMatch(/still loading/);
   });
 });
 

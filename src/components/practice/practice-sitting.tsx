@@ -19,12 +19,13 @@ import { focusBoard } from "@/components/board/board-keys";
 import { MatchBoard } from "@/components/board/match-board";
 import { GameRibbon, type RibbonMark } from "@/components/game-ribbon";
 import { reviewNavigationStep } from "@/components/review/keyboard-navigation";
+import { useOverdue } from "@/components/use-overdue";
 import workspace from "@/components/workspace.module.css";
 import { applyUci, type BoardMove } from "@/lib/chess/board-moves";
 import { getMoveSound } from "@/lib/chess/move-sound";
 import type { ParsedReviewGame } from "@/lib/chess/types";
 import type { SavedGame } from "@/lib/library/saved-game";
-import type { EngineAnalyzer } from "@/lib/review/interfaces";
+import type { EngineFactory } from "@/lib/review/interfaces";
 import type { PlayerColor } from "@/lib/review/move-quality";
 import type { playNavigationSound } from "@/lib/review/navigation-sound";
 import { readPreferences } from "@/lib/settings/preferences";
@@ -72,6 +73,7 @@ function feedbackFor(
   session: PracticeSession,
   step: PracticeSession["step"],
   position: PracticePosition,
+  engineLoading: boolean,
 ): PracticeFeedback {
   if (step === "revealed") return describeSolution(position);
   if (step === "answered" && session.judgement) {
@@ -82,7 +84,9 @@ function feedbackFor(
     return {
       tone: "neutral",
       headline: `Checking ${move?.san ?? session.attemptUci}…`,
-      detail: "Stockfish compares it with the best move and the game move.",
+      detail: engineLoading
+        ? "Stockfish is still loading. Your move is checked as soon as it is ready."
+        : "Stockfish compares it with the best move and the game move.",
     };
   }
   const task = describeTask(position);
@@ -137,12 +141,12 @@ export function PracticeSitting({
   marksFor: (currentPly: number) => RibbonMark[];
   /** Set when a button that is now gone led here. */
   takeFocus: boolean;
-  analyzerFactory: () => EngineAnalyzer;
+  analyzerFactory: EngineFactory;
   soundPlayer: typeof playNavigationSound;
   onOutcome: (ply: number, outcome: PracticeOutcome) => void;
   onFinish: (session: PracticeSession) => void;
 }) {
-  const { dispatch, engineRef, session } = usePracticeSession({
+  const { dispatch, engineLoading, engineRef, session } = usePracticeSession({
     initialPositions,
     gamePositions: parsed.positions,
     analyzerFactory,
@@ -250,7 +254,7 @@ export function PracticeSitting({
   );
   const shownStep =
     session.step === "checking" && !checkIsSlow ? "attempting" : session.step;
-  const feedback = feedbackFor(session, shownStep, position);
+  const feedback = feedbackFor(session, shownStep, position, engineLoading);
   const onMove = exploration
     ? (next: BoardMove) => explore((state) => playMove(state, next.uci))
     : session.step === "attempting"
@@ -406,20 +410,6 @@ export function PracticeSitting({
       </div>
     </main>
   );
-}
-
-/** Whether something has been going on for longer than the given time. */
-function useOverdue(active: boolean, afterMs: number): boolean {
-  const [overdue, setOverdue] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setTimeout(() => setOverdue(true), afterMs);
-    return () => {
-      clearTimeout(timer);
-      setOverdue(false);
-    };
-  }, [active, afterMs]);
-  return active && overdue;
 }
 
 /**

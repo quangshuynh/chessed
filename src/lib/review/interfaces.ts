@@ -108,3 +108,8 @@ export interface EngineAnalyzer {
   analyzePosition(request: PositionAnalysisRequest): Promise<PositionAnalysis>;
   dispose(): void;
 }
+
+/** Makes an engine; `onLoading` hears how much has arrived, from 0 to 1. */
+export type EngineFactory = (options?: {
+  onLoading?: (share: number) => void;
+}) => EngineAnalyzer;
