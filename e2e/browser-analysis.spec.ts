@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  MEDIUM_PGN,
+  expectNoEngine,
   LONG_PGN,
+  MEDIUM_PGN,
   openImportedReview,
   openReview,
   SHORT_PGN,
@@ -227,7 +228,7 @@ test("runs the real worker/WASM review path and cleans up", async ({
       (element) => element.scrollWidth <= element.clientWidth,
     ),
   ).toBe(true);
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 });
 
 test("keeps completed accuracy with a Black reviewed player and clears it on game switch", async ({
@@ -263,7 +264,7 @@ test("cancels a real analysis and completes a clean second run", async ({
   await expect.poll(() => stockfishWorkerCount(page)).toBe(1);
   await page.getByRole("button", { name: "Cancel analysis" }).click();
   await expect(page.getByText(/No partial review was kept/)).toBeVisible();
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 
   await page.getByRole("button", { name: "Analyze Again" }).click();
   await expect(page.getByRole("button", { name: "Analyze Again" })).toBeVisible(
@@ -271,7 +272,7 @@ test("cancels a real analysis and completes a clean second run", async ({
       timeout: 120_000,
     },
   );
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 });
 
 test("sounds only deliberate destination navigation and persists mute", async ({

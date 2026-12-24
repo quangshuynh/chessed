@@ -3,12 +3,12 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   analyze,
   engineRequests,
+  expectNoEngine,
   importPgn,
   LONG_PGN,
   MEDIUM_PGN,
-  OPERA_PGN,
   openReview,
-  stockfishWorkerCount,
+  OPERA_PGN,
 } from "./helpers";
 
 const OPERA_GAME = "Paul Morphy vs Duke Karl / Count Isouard";
@@ -57,7 +57,7 @@ test("a finished review is still there the next day, without the engine", async 
     await page.reload();
   }
   expect(requests).toEqual([]);
-  expect(await stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 });
 
 test("the same game is saved once, and games that share their moves stay apart", async ({
@@ -111,7 +111,7 @@ test("an analysis cut short by a reload leaves nothing half done", async ({
   await expect(page.getByText(/Analyzing [1-9]\d* \/ \d+ steps/)).toBeVisible();
   await page.reload();
   await expect(page.getByText("Engine review has not been run.")).toBeVisible();
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
   await page.goto("/library");
   await expect(page.getByRole("listitem")).toContainText("Not analyzed yet");
 });

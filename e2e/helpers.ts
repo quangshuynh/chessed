@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import type { ReviewSessionPayload } from "../src/lib/review/session-store";
 
@@ -121,6 +121,16 @@ export async function stockfishWorkerCount(page: Page): Promise<number> {
       target.type === "worker" &&
       target.url.includes("stockfish-18-lite-single"),
   ).length;
+}
+
+/**
+ * A stopped worker leaves the browser's list a moment later. The limit is short,
+ * so that a worker that merely finishes its work does not pass for a stopped one.
+ */
+export async function expectNoEngine(page: Page): Promise<void> {
+  await expect
+    .poll(() => stockfishWorkerCount(page), { timeout: 2_000 })
+    .toBe(0);
 }
 
 /** Paul Morphy vs the Duke of Brunswick and Count Isouard, Paris 1858. */

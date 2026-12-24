@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test as base, expect } from "./fixtures";
 import {
   analyze,
+  expectNoEngine,
   importPgn,
   SHORT_PGN,
   SOAK_PGN,
@@ -83,7 +84,7 @@ test("says at once when the connection breaks off, and starts over", async ({
   await page.getByRole("button", { name: "Analyze Game" }).click();
   await expect(page.getByText(/^Loading Stockfish/)).toBeVisible();
   await expect(page.getByText(FAILURE)).toBeVisible({ timeout: 5_000 });
-  expect(await stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 
   await page.unroute("**/*.wasm");
   await page.getByRole("button", { name: "Analyze Again" }).click();
@@ -98,7 +99,7 @@ for (const files of ["*.js", "*.wasm"]) {
     await importPgn(page, SHORT_PGN);
     await page.getByRole("button", { name: "Analyze Game" }).click();
     await expect(page.getByText(FAILURE)).toBeVisible({ timeout: 5_000 });
-    expect(await stockfishWorkerCount(page)).toBe(0);
+    await expectNoEngine(page);
   });
 }
 
@@ -137,5 +138,5 @@ test("stops an analysis when its page is left", async ({ page }) => {
   await page.getByRole("link", { name: "Library" }).click();
   const row = page.getByRole("listitem").filter({ hasText: "Boris Spassky" });
   await expect(row.getByText("Not analyzed yet")).toBeVisible();
-  expect(await stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 });

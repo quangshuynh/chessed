@@ -5,8 +5,8 @@ import {
   analyze,
   clickSquares,
   dragPiece,
+  expectNoEngine,
   importPgn,
-  stockfishWorkerCount,
 } from "./helpers";
 
 const status = (page: Page) => page.getByRole("status");
@@ -103,7 +103,7 @@ test("a player works through the mistakes of a saved game", async ({
     await expect(results.nth(0)).toContainText("Solved on try 3");
     await expect(results.nth(1)).toContainText("17... Qf7");
     await expect(results.nth(1)).toContainText("Solved on the first try");
-    await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+    await expectNoEngine(page);
   });
 
   await test.step("the results outlive the page", async () => {
