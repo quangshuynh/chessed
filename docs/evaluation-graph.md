@@ -136,6 +136,8 @@ state; it keeps no parallel selection of its own beyond a transient hover.
 - Because graph selection routes through the same navigation as every other
   control, it produces exactly the same destination sound — one sound, and
   silence at position 0.
+- The key moments of the [game summary](game-summary.md) are marked along the
+  lower edge of the plot and offered as buttons below it.
 
 Touch does not depend on hover: a tap selects, and the detail readout above the
 plot is persistent rather than a hover-only tooltip. The plot keeps
@@ -147,9 +149,11 @@ There is no drag scrubbing.
 The plot is a focusable `slider` with `aria-valuemin`, `aria-valuemax`,
 `aria-valuenow` set to the canonical position index, and an `aria-valuetext`
 that names the position and its semantic evaluation, for example
-`18... Nxf3, -1.42`. Left and right arrow keys move one position through the
-page's existing keyboard navigation; Home and End jump to the first and last
-position.
+`18... Nxf3, -1.42`. The left and right arrow keys move one position through the
+page's existing keyboard navigation, with or without the plot in focus. While it
+has the focus, Up and Down move one position as well, Page Up and Page Down move
+ten, and Home and End jump to the first and last position. A key that is held
+down moves at most once per drawn frame, so the page cannot fall behind it.
 
 A single slider is used deliberately in place of hundreds of permanently
 verbose per-point elements. Evaluation is available as text in both the readout
@@ -161,8 +165,9 @@ The graph depends on completed review evidence:
 
 - before analysis completes, no graph is shown and the existing pending state
   applies — no fabricated or progressive data;
-- after a successful review, the graph appears;
-- on cancellation or failure, no stale graph is retained;
+- after a successful review, or when a saved one is opened, the graph appears;
+- when a first run is cancelled or fails, there is no graph; when a repeated run
+  is, the graph returns with the saved review it belongs to;
 - on a game switch, the graph clears immediately with the rest of review state.
 
 Manual PGN works with no Chess.com username, profile, or rating, and custom

@@ -13,6 +13,9 @@ Preserve these boundaries:
 - `src/lib/analysis`: Stockfish worker/UCI adapter and whole-game engine orchestration. Raw UCI stays here.
 - `src/lib/review/interfaces.ts`: normalized, engine-independent analysis contracts.
 - `src/lib/review`: pure Chessed review/scoring domain, independent of React, raw UCI, and game sources.
+- `src/lib/training`: which mistakes are practiced and which answers count; pure, and independent of React and raw UCI.
+- `src/lib/library`: saved games, reviews, and practice. `game-library.ts` is the only reader and writer of saved data.
+- `src/lib/settings`: the reader's preferences.
 - `src/components` and `src/app`: presentation; domain policy does not belong in UI components.
 
 Canonical engine evaluations are White-relative: positive favors White and negative favors Black. Mate scores remain first-class mate values; never silently convert mate to fake centipawns. Centralize perspective conversion rather than scattering sign inversions.
@@ -21,8 +24,11 @@ Canonical engine evaluations are White-relative: positive favors White and negat
 
 - Chessed uses its own documented methodology. Do not invent undocumented scoring behavior merely to imitate Chess.com.
 - Keep engine observations distinct from later classifications, accuracy, and explanations.
+- Save observations only, and derive the rest again on load. Evidence from another engine, search plan, or review methodology is never shown as current (`docs/analysis-cache.md`).
+- Game ids and content keys are a persistence contract: do not change how they are computed, and never edit a released storage migration.
 - Avoid unnecessary infrastructure and dependencies.
 - Tests should try to falsify domain behavior, including perspective, mate, terminal, malformed-input, and custom-FEN cases—not exist only for coverage.
+- Browser tests (`npm run test:e2e`) run against the last production build, so build first. See `docs/development.md`.
 - Never include secrets or credentials.
 - Do not automatically commit, push, merge, tag, release, or deploy unless explicitly requested.
 

@@ -6,7 +6,8 @@ Left Arrow and Right Arrow select the previous and next ply through the same
 bounded navigation path as Previous, Next, the move list, and the evaluation
 graph. Shortcuts are ignored while focus is in an input, textarea, select,
 contenteditable region, or text-entry role, and when a modifier key is held.
-The controls expose them through `aria-keyshortcuts` and a visible description.
+The controls expose them through `aria-keyshortcuts` and a description. In
+practice the same keys step through the line that is shown.
 
 ## Copy FEN
 
@@ -20,8 +21,8 @@ manual copying.
 `renderReviewReport` (`src/lib/review/markdown-report.ts`) is a pure function of
 a completed `WholeGameReview` and the PGN tags. It runs no engine, reads no
 clock, and makes no request, so identical review data renders byte-identical
-Markdown. The page offers export only for a completed review and saves the file
-locally through a browser download.
+Markdown. "About this review" offers it, only for a completed review, and saves
+the file locally through a browser download.
 
 - Missing or `?`-marked PGN metadata is written as `Not recorded`.
 - PGN-sourced text is flattened to one line, stripped of control and

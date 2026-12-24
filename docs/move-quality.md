@@ -1,6 +1,6 @@
 # Move-quality observation model
 
-This layer answers one narrow question: given normalized engine observations before and after a legal played move, how much did the move hurt its player? It produces observations for future Chessed classification and scoring; it does not classify moves or compute accuracy.
+This layer answers one narrow question: given normalized engine observations before and after a legal played move, how much did the move hurt its player? It produces the observations that [classification](move-classification.md) and [accuracy](accuracy-scoring.md) rest on; it does not classify moves or compute accuracy itself.
 
 ## Perspective
 
@@ -14,7 +14,7 @@ Centipawn loss is an engine estimate, not direct human move quality. Its meaning
 
 ## Mate transitions
 
-Mate is never assigned a centipawn constant. A discriminated semantic transition records centipawn-to-mate, mate-to-centipawn, favorable/unfavorable reversals, and retained mate. Player-relative before and after values retain mate distance, so future policy can distinguish a changed forced-mate distance. `centipawnLoss` is explicitly `null` for these transitions.
+Mate is never assigned a centipawn constant. A discriminated semantic transition records centipawn-to-mate, mate-to-centipawn, favorable/unfavorable reversals, and retained mate. Player-relative before and after values retain mate distance, so a changed forced-mate distance stays visible. `centipawnLoss` is explicitly `null` for these transitions.
 
 ## Move identity
 
@@ -26,4 +26,4 @@ Whole-game analysis asks chess.js whether a position is terminal before invoking
 
 Missing results (including an interrupted analysis sequence supplied only in part) produce an explicit unavailable loss. Structurally inconsistent games, duplicate/out-of-range indexes, and illegal engine best moves fail rather than silently misaligning moves and positions.
 
-The next pure-domain step classifies complete observations using Chessed's documented [ordinary move-classification methodology](move-classification.md).
+Complete observations are then classified by Chessed's documented [ordinary move-classification methodology](move-classification.md).
