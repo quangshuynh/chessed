@@ -16,7 +16,7 @@ import {
   derivePlayedMoveMaterial,
   deriveExplanationEvidence,
   explainMove,
-  explainReviewMoves,
+  explanationReason,
   EXPLANATION_MAXIMUM_DETAILS,
   EXPLANATION_PRINCIPAL_VARIATION_PLIES,
   EXPLANATION_REASON_PRIORITY,
@@ -123,7 +123,10 @@ function explainPly(
   const { review } = reviewFor(pgn, positions);
   const move = review.moves[ply - 1];
   expect(move?.ply).toBe(ply);
-  return explainMove(move as ReviewMove);
+  const explanation = explainMove(move as ReviewMove);
+  // Asking for the reason alone must never lead to another one.
+  expect(explanationReason(move as ReviewMove)).toBe(explanation.reason);
+  return explanation;
 }
 
 const OPENING = `[Event "Fixture"]
@@ -386,7 +389,10 @@ describe("material explanations", () => {
       analyzed(game, 1, cp(-400), { pv: ["d8d5", "e1f1", "d5d4"] }),
     ]);
     expect(explanation.reason).toBe("lost-material");
-    expect(explanation.summary).toBe("This move loses 10 points of material.");
+    // Counted at the end of the line, not at the next move.
+    expect(explanation.summary).toBe(
+      "This move loses 10 points of material in the analyzed line.",
+    );
   });
 
   it("never calls a recaptured capture a material gain", () => {
@@ -436,6 +442,25 @@ describe("mate explanations", () => {
     expect(explanation.summary).toBe("This move allows a forced mate.");
     expect(explanation.details).toContain("The opponent now has mate in 2.");
   });
+
+  it.each([
+    ["allows", cp(50), mate(-2)],
+    ["misses", mate(3), cp(100)],
+  ])(
+    "does not call the played move the better one when it %s a mate",
+    (verb, before, after) => {
+      // One search saw the mate and the other did not; the move is the same.
+      const explanation = explainPly(OPENING, 1, (game) => [
+        analyzed(game, 0, before, { bestMoveUci: "e2e4" }),
+        analyzed(game, 1, after),
+      ]);
+      expect(explanation.summary).toBe(`This move ${verb} a forced mate.`);
+      expect(explanation.details).toContain(
+        "It was still the engine's top choice.",
+      );
+      expect(JSON.stringify(explanation.details)).not.toContain("Best was");
+    },
+  );
 
   it("explains escaping a forced mate", () => {
     const explanation = mateCase(mate(-3), cp(-200));
@@ -592,6 +617,47 @@ describe("special classification explanations", () => {
     ]);
   });
 
+  it("explains a missed forcing move with the retained line", () => {
+    const fen = "6k1/6pp/8/8/8/8/5PPP/R5K1 w - - 0 1";
+    const pgn = `[SetUp "1"]\n[FEN "${fen}"]\n[Result "*"]\n\n1. Kf1 Kf7 *`;
+    const explanation = explainPly(pgn, 1, (game) => [
+      analyzed(game, 0, cp(300), {
+        candidates: [
+          candidate(1, "a1a8", cp(300), ["a1a8", "g8f7"]),
+          candidate(2, "g1f1", cp(-20)),
+        ],
+      }),
+      analyzed(game, 1, cp(-20)),
+    ]);
+    expect(explanation.reason).toBe("missed-forcing-resource");
+    expect(explanation.details).toEqual([
+      "The position moves from +3.00 to -0.20.",
+      "Best line: 1. Ra8+ Kf7",
+    ]);
+    expect(explanation.evidence).toContainEqual({
+      kind: "principal-variation",
+      text: "1. Ra8+ Kf7",
+      plyCount: 2,
+    });
+  });
+
+  it("keeps the retained line among the facts when no wording quotes it", () => {
+    const { review } = reviewFor(OPENING, (game) => [
+      analyzed(game, 0, cp(30), {
+        candidates: [candidate(1, "e2e4", cp(30), ["e2e4", "e7e5"])],
+      }),
+      analyzed(game, 1, cp(30)),
+    ]);
+    const [move] = review.moves;
+    expect(deriveExplanationEvidence(move).principalVariation).toEqual({
+      text: "1. e4 e5",
+      plyCount: 2,
+    });
+    expect(explainMove(move).evidence).not.toContainEqual(
+      expect.objectContaining({ kind: "principal-variation" }),
+    );
+  });
+
   it("explains a missed material win with the material the line wins", () => {
     const fen = "4k3/8/8/3q4/8/8/8/3QK3 w - - 0 1";
     const pgn = `[SetUp "1"]\n[FEN "${fen}"]\n[Result "*"]\n\n1. Ke2 Qd4 *`;
@@ -609,7 +675,7 @@ describe("special classification explanations", () => {
       "This move misses a continuation that wins material.",
     );
     expect(explanation.details?.[0]).toBe(
-      "Best was Qxd5, winning 9 points of material.",
+      "Best was Qxd5, winning 9 points of material in the analyzed line.",
     );
   });
 });
@@ -789,7 +855,7 @@ describe("falsification: the explanation layer must not overclaim", () => {
     const { review } = reviewFor(OPENING, (game) =>
       game.positions.map((_, index) => analyzed(game, index, cp(15 * index))),
     );
-    const text = JSON.stringify(explainReviewMoves(review.moves)).toLowerCase();
+    const text = JSON.stringify(review.moves.map(explainMove)).toLowerCase();
     for (const claim of ["accuracy", "%", "rating", "elo", "performance"]) {
       expect(text).not.toContain(claim);
     }
@@ -801,7 +867,7 @@ describe("falsification: the explanation layer must not overclaim", () => {
         analyzed(game, index, cp(30 - index * 40)),
       ),
     );
-    const text = JSON.stringify(explainReviewMoves(review.moves)).toLowerCase();
+    const text = JSON.stringify(review.moves.map(explainMove)).toLowerCase();
     for (const claim of [
       "dark square",
       "king safety",
@@ -840,7 +906,7 @@ describe("determinism and bounds", () => {
       analyzed(game, 3, cp(-300), { bestMoveUci: "b8c6" }),
       analyzed(game, 4, cp(-300)),
     ]);
-    for (const explanation of explainReviewMoves(review.moves)) {
+    for (const explanation of review.moves.map(explainMove)) {
       expect(EXPLANATION_REASON_PRIORITY).toContain(explanation.reason);
       expect((explanation.details ?? []).length).toBeLessThanOrEqual(
         EXPLANATION_MAXIMUM_DETAILS,
@@ -855,8 +921,8 @@ describe("determinism and bounds", () => {
           analyzed(game, index, cp(40 - index * 30)),
         ),
       ).review;
-    expect(JSON.stringify(explainReviewMoves(build().moves))).toBe(
-      JSON.stringify(explainReviewMoves(build().moves)),
+    expect(JSON.stringify(build().moves.map(explainMove))).toBe(
+      JSON.stringify(build().moves.map(explainMove)),
     );
   });
 

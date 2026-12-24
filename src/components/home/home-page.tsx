@@ -1,300 +1,250 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { parsePgnToReviewGame } from "@/lib/chess/pgn";
+import { LinkedBoard, MatchBoard } from "@/components/board/match-board";
+import { plural } from "@/components/format";
+import { GameList, GameRow } from "@/components/library/game-list";
 import {
-  type ReviewSessionSummary,
+  describeSavingProblem,
+  useBrowserLibrary,
+  useLibraryListing,
+  usePreferences,
+} from "@/components/library/use-library";
+import {
+  NextExercise,
+  NextPosition,
+} from "@/components/practice/next-exercise";
+import workspace from "@/components/workspace.module.css";
+import { finalPosition } from "@/lib/chess/pgn";
+import { getGameLibrary } from "@/lib/library/browser-library";
+import type { GameLibrary, LibraryEntry } from "@/lib/library/game-library";
+import {
+  DEFAULT_LIBRARY_QUERY,
+  filterLibrary,
+  lastImportedPlayer,
+  type PracticeScope,
+} from "@/lib/library/library-query";
+import { importForReview } from "@/lib/library/open-game";
+import { practiceAgenda } from "@/lib/library/practice-agenda";
+import type { SavedGame } from "@/lib/library/saved-game";
+import {
   saveReviewSession,
+  type ReviewSessionPayload,
 } from "@/lib/review/session-store";
-import type { ChessComRecentGame } from "@/lib/sources/chesscom/types";
 
+import { OfflineError } from "./describe-opening-problem";
+import { ExampleExercise } from "./example-exercise";
+import { FoundGamesList } from "./found-games-list";
 import styles from "./home-page.module.css";
+import { ChessComSearch, PgnImport } from "./import-games";
+import {
+  useFoundGames,
+  type FoundGame,
+  type FoundGames,
+} from "./use-found-games";
 
-interface FetchResponse {
-  username: string;
-  games: ChessComRecentGame[];
+const RECENT_GAMES = 5;
+
+const reviewHref = (id: string) => `/review/${encodeURIComponent(id)}`;
+
+/**
+ * Leaving for another page without a connection ends at the browser's own
+ * error page. A Chessed that runs on the reader's computer answers even then.
+ */
+async function isServerReachable(): Promise<boolean> {
+  if (navigator.onLine) return true;
+  return fetch("/icon.png", { method: "HEAD", cache: "no-store" }).then(
+    () => true,
+    () => false,
+  );
 }
 
-function formatDate(isoDate?: string): string {
-  if (!isoDate) {
-    return "Unknown date";
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(isoDate));
-}
-
-function formatResult(result?: string): string {
-  if (!result) {
-    return "Unknown";
-  }
-
-  return result.replace(/_/g, " ");
-}
-
-function toSummary(
-  game: ChessComRecentGame,
-  requestedUsername: string,
-): ReviewSessionSummary {
-  return {
-    id: game.id,
-    requestedUsername,
-    white: game.white.username,
-    black: game.black.username,
-    whiteRating: game.white.rating,
-    blackRating: game.black.rating,
-    result: game.result,
-    playerColor: game.playerColor,
-    timeControl: game.timeControl,
-    date: game.date,
-    url: game.url,
-  };
-}
-
-export function HomePage() {
+/**
+ * Where games come in. The board shows whatever is worth a look right now: the
+ * next exercise, the game being pointed at, or an example on a first visit.
+ */
+export function HomePage({ library: provided }: { library?: GameLibrary }) {
   const router = useRouter();
+  const library = useBrowserLibrary(provided, getGameLibrary);
+  const listing = useLibraryListing(library);
+  const preferences = usePreferences();
+  const scope = { includeInaccuracies: preferences.practiceInaccuracies };
+  const [found, setFound] = useFoundGames();
+  const [pointed, setPointed] = useState<FoundGame | null>(null);
+  const pageTitleRef = useRef<HTMLHeadingElement>(null);
+  const listTitleRef = useRef<HTMLHeadingElement>(null);
+  const askedRef = useRef(false);
 
-  const [username, setUsername] = useState("");
-  const [manualPgn, setManualPgn] = useState("");
-  const [games, setGames] = useState<ChessComRecentGame[]>([]);
-  const [searchedUsername, setSearchedUsername] = useState<string>();
-  const [isLoading, setIsLoading] = useState(false);
-  const [fetchError, setFetchError] = useState<string>();
-  const [manualPgnError, setManualPgnError] = useState<string>();
-  const [selectionError, setSelectionError] = useState<string>();
+  // The list comes and goes further down, so whoever asked is taken along.
+  useEffect(() => {
+    const title = found ? listTitleRef : pageTitleRef;
+    if (askedRef.current) title.current?.focus();
+    askedRef.current = false;
+  }, [found]);
 
-  const hasSearchResults = useMemo(() => games.length > 0, [games.length]);
+  const entries = listing?.entries ?? [];
+  const savingProblem = listing && describeSavingProblem(listing, preferences);
+  const suggestion = found?.username ?? lastImportedPlayer(entries) ?? "";
 
-  async function handleFindGames(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const candidate = username.trim();
-
-    setSelectionError(undefined);
-
-    if (!candidate) {
-      setFetchError("Enter a Chess.com username.");
-      setGames([]);
-      setSearchedUsername(undefined);
-      return;
-    }
-
-    setIsLoading(true);
-    setFetchError(undefined);
-
-    try {
-      const response = await fetch(
-        `/api/chesscom/${encodeURIComponent(candidate)}/games`,
-      );
-      const payload = (await response.json()) as
-        FetchResponse | { error?: string };
-
-      if (!response.ok || !("games" in payload && "username" in payload)) {
-        const errorMessage = "error" in payload ? payload.error : undefined;
-        setFetchError(errorMessage ?? "Unable to retrieve Chess.com games.");
-        setGames([]);
-        setSearchedUsername(candidate);
-        return;
-      }
-
-      setGames(payload.games);
-      setSearchedUsername(payload.username);
-    } catch {
-      setFetchError(
-        "Unable to reach the Chess.com service right now. Please try again.",
-      );
-      setGames([]);
-      setSearchedUsername(candidate);
-    } finally {
-      setIsLoading(false);
-    }
+  function show(next: FoundGames | null) {
+    askedRef.current = next !== found;
+    setFound(next);
   }
-
-  function openReview(
-    source: "chesscom" | "manual-pgn",
-    pgn: string,
-    summary?: ReviewSessionSummary,
-  ) {
-    parsePgnToReviewGame(pgn);
-
-    const sessionId = saveReviewSession({
-      source,
-      pgn,
-      summary,
-      createdAt: new Date().toISOString(),
+  async function open(payload: ReviewSessionPayload) {
+    if (!library) return;
+    const id = await importForReview(payload, {
+      library,
+      saveSession: saveReviewSession,
     });
-
-    router.push(`/review/${sessionId}`);
-  }
-
-  function handleOpenGame(game: ChessComRecentGame) {
-    setSelectionError(undefined);
-
-    if (!game.pgn) {
-      setSelectionError(
-        "This Chess.com game does not include PGN data and cannot be reviewed yet.",
-      );
-      return;
-    }
-
-    try {
-      if (!searchedUsername) {
-        throw new Error("The requested Chess.com username is unavailable.");
-      }
-      openReview("chesscom", game.pgn, toSummary(game, searchedUsername));
-    } catch {
-      setSelectionError(
-        "This game PGN is malformed and could not be opened for review.",
-      );
-    }
-  }
-
-  function handleOpenManualPgn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setManualPgnError(undefined);
-
-    try {
-      openReview("manual-pgn", manualPgn);
-    } catch {
-      setManualPgnError("The pasted PGN is malformed and could not be parsed.");
-    }
+    if (!(await isServerReachable())) throw new OfflineError();
+    router.push(reviewHref(id));
   }
 
   return (
-    <div className={styles.page}>
-      <header className={styles.hero}>
-        <p className={styles.badge}>Independent open-source project</p>
-        <h1>Chessed</h1>
-        <p>
-          Enter a Chess.com username, find recent public games, and open a game
-          in the review interface.
-        </p>
-        <ol className={styles.workflow}>
-          <li>Enter a Chess.com username</li>
-          <li>Find games</li>
-          <li>Select game</li>
-          <li>Review</li>
-        </ol>
-      </header>
-
-      <main className={styles.mainLayout}>
-        <section
-          className={styles.panel}
-          aria-labelledby="username-search-title"
-        >
-          <h2 id="username-search-title">Find recent Chess.com games</h2>
-          <form className={styles.form} onSubmit={handleFindGames}>
-            <label htmlFor="username-input">Chess.com username</label>
-            <div className={styles.inlineRow}>
-              <input
-                id="username-input"
-                name="username"
-                autoComplete="off"
-                spellCheck={false}
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                placeholder="sillyburger22"
+    <main className={workspace.page}>
+      <div className={workspace.layout}>
+        <div className={workspace.header}>
+          <div className={styles.start}>
+            <header>
+              <h1 ref={pageTitleRef} tabIndex={-1}>
+                Review your chess games, then practice the moves you missed.
+              </h1>
+              <p>
+                Stockfish runs in your browser. Saved games and reviews stay on
+                this device.
+              </p>
+            </header>
+            <ChessComSearch suggestion={suggestion} onFound={show} />
+            <PgnImport onFound={show} onOpen={open} />
+            {savingProblem && <p className="notice">{savingProblem}</p>}
+            {found && (
+              <FoundGamesList
+                found={found}
+                entries={entries}
+                scope={scope}
+                titleRef={listTitleRef}
+                onPoint={setPointed}
+                onOpen={open}
+                onClose={() => show(null)}
               />
-              <button type="submit" disabled={isLoading}>
-                {isLoading ? "Finding..." : "Find Games"}
-              </button>
-            </div>
-          </form>
+            )}
+          </div>
+        </div>
+        {found ? (
+          <PointedGame
+            game={
+              pointed && found.games.includes(pointed)
+                ? pointed
+                : found.games[0]
+            }
+          />
+        ) : !listing ? (
+          <section className={workspace.board} aria-hidden="true">
+            <EmptyBoard />
+          </section>
+        ) : entries.length > 0 ? (
+          <Returning entries={entries} scope={scope} />
+        ) : (
+          <ExampleExercise />
+        )}
+      </div>
+    </main>
+  );
+}
 
-          {fetchError ? (
-            <p className={styles.error} role="status">
-              {fetchError}
-            </p>
-          ) : null}
-
-          {searchedUsername &&
-          !isLoading &&
-          !hasSearchResults &&
-          !fetchError ? (
-            <p className={styles.info} role="status">
-              No recent public games found for{" "}
-              <strong>{searchedUsername}</strong>.
-            </p>
-          ) : null}
-
-          {selectionError ? (
-            <p className={styles.error} role="status">
-              {selectionError}
-            </p>
-          ) : null}
-
-          {hasSearchResults ? (
-            <ul className={styles.gamesList}>
-              {games.map((game) => (
-                <li key={game.id} className={styles.gameCard}>
-                  <div>
-                    <h3>
-                      {game.white.username}
-                      {typeof game.white.rating === "number"
-                        ? ` (${game.white.rating})`
-                        : ""}{" "}
-                      vs {game.black.username}
-                      {typeof game.black.rating === "number"
-                        ? ` (${game.black.rating})`
-                        : ""}
-                    </h3>
-                    <dl>
-                      <div>
-                        <dt>Your color</dt>
-                        <dd>{game.playerColor ?? "Unknown"}</dd>
-                      </div>
-                      <div>
-                        <dt>Result</dt>
-                        <dd>{formatResult(game.result)}</dd>
-                      </div>
-                      <div>
-                        <dt>Time control</dt>
-                        <dd>{game.timeControl ?? "Unknown"}</dd>
-                      </div>
-                      <div>
-                        <dt>Date</dt>
-                        <dd>{formatDate(game.date)}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenGame(game)}
-                    disabled={!game.pgn}
-                  >
-                    {game.pgn ? "Review game" : "PGN unavailable"}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-
-        <section className={styles.panel} aria-labelledby="manual-pgn-title">
-          <h2 id="manual-pgn-title">Or paste a PGN manually</h2>
-          <form className={styles.form} onSubmit={handleOpenManualPgn}>
-            <label htmlFor="manual-pgn">PGN</label>
-            <textarea
-              id="manual-pgn"
-              value={manualPgn}
-              onChange={(event) => setManualPgn(event.target.value)}
-              rows={12}
-              placeholder="Paste a full PGN game here"
-            />
-            <button type="submit">Open PGN in review</button>
-          </form>
-
-          {manualPgnError ? (
-            <p className={styles.error} role="status">
-              {manualPgnError}
-            </p>
-          ) : null}
-        </section>
-      </main>
+/** Keeps the board's place while there is no position to show. */
+function EmptyBoard() {
+  return (
+    <div className={`${workspace.stack} ${styles.empty}`}>
+      <span />
+      <span />
+      <span />
     </div>
+  );
+}
+
+function PointedGame({ game: { payload, preview } }: { game: FoundGame }) {
+  const position = useMemo(() => finalPosition(payload.pgn), [payload]);
+  return (
+    <section
+      className={`${workspace.board} ${styles.pointed}`}
+      aria-label="Final position"
+    >
+      {position ? (
+        <MatchBoard
+          // Another game's pieces should not glide into place from this one.
+          key={payload.pgn}
+          id="pointed-game"
+          game={preview}
+          orientation={preview.playerColor ?? "white"}
+          {...position}
+        />
+      ) : (
+        <EmptyBoard />
+      )}
+    </section>
+  );
+}
+
+function Returning({
+  entries,
+  scope,
+}: {
+  entries: readonly LibraryEntry[];
+  scope: PracticeScope;
+}) {
+  const { next } = practiceAgenda(entries, scope);
+  const recent = filterLibrary(entries, DEFAULT_LIBRARY_QUERY, scope);
+  return (
+    <>
+      {next ? <NextPosition task={next} /> : <LastGame game={recent[0].game} />}
+      <div className={`${workspace.side} ${styles.returning}`}>
+        {next && <NextExercise task={next} scope={scope} linkClass="button" />}
+        <section className={styles.recent}>
+          <div className={styles.labels}>
+            <h2>Recent games</h2>
+            {entries.length > RECENT_GAMES && (
+              <Link href="/library" className="text-link">
+                All {plural(entries.length, "game")}
+              </Link>
+            )}
+          </div>
+          <GameList
+            label="Recent games"
+            entries={recent.slice(0, RECENT_GAMES)}
+            size={RECENT_GAMES}
+          >
+            {(entry) => (
+              <GameRow
+                key={entry.game.id}
+                entry={entry}
+                side={entry.game.playerColor}
+                scope={scope}
+              />
+            )}
+          </GameList>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function LastGame({ game }: { game: SavedGame }) {
+  const position = useMemo(() => finalPosition(game.pgn), [game.pgn]);
+  return (
+    position && (
+      <section className={workspace.board} aria-label="Last opened game">
+        <LinkedBoard
+          id="last-game"
+          href={reviewHref(game.id)}
+          game={game}
+          orientation={game.playerColor ?? "white"}
+          {...position}
+        />
+      </section>
+    )
   );
 }

@@ -1,0 +1,92 @@
+/* One board and everything about it. Reviewing and practising share this
+   frame, so the board stays where it is when moving between them. */
+.page {
+  /* The board, two rows around it, and their gaps always fit on one screen. */
+  --board-size: clamp(
+    16rem,
+    min(100vw - 2 * var(--page-gutter), 100dvh - 6.5rem),
+    44rem
+  );
+  /* In one column, everything lines up with the board. */
+  --content-width: var(--board-size);
+  padding: 0.75rem var(--page-gutter) 3rem;
+}
+.layout,
+.page > section {
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem 1.5rem;
+}
+
+.header {
+  min-width: 0;
+}
+.header h1 {
+  margin: 0;
+  font-size: var(--title-size, 1.35rem);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.header h1 + p {
+  margin: 0.15rem 0 0;
+  color: var(--text-muted);
+}
+
+.board {
+  min-width: 0;
+  scroll-margin-top: 0.75rem;
+}
+.stack {
+  width: var(--board-size);
+  max-width: 100%;
+  margin-inline: auto;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.side {
+  min-width: 0;
+}
+
+@media (min-width: 61.25rem), (min-width: 40rem) and (max-height: 31.99rem) {
+  .page {
+    --board-size: clamp(16rem, min(100dvh - 15rem, 100vw - 24rem), 48rem);
+    --content-width: var(--page-width);
+  }
+  .layout {
+    grid-template-columns: var(--board-size) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "board header"
+      "board side";
+    gap: 0.75rem 1.5rem;
+  }
+  .header {
+    grid-area: header;
+  }
+  /* The page scrolls as a whole; the board and its controls stay in sight. */
+  .board {
+    grid-area: board;
+    position: sticky;
+    top: 0.75rem;
+    align-self: start;
+  }
+  .side {
+    grid-area: side;
+  }
+}
+/* A phone on its side */
+@media (min-width: 40rem) and (max-height: 31.99rem) {
+  .page {
+    --board-size: clamp(13rem, 100dvh - 8.5rem, 24rem);
+  }
+  .board {
+    --player-size: 1.6rem;
+    top: 0.5rem;
+  }
+}

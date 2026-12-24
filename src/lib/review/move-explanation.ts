@@ -9,6 +9,7 @@ import {
 } from "@/lib/chess/material";
 import { formatPrincipalVariation, uciMoveToSan } from "@/lib/chess/notation";
 import type { OrdinaryMoveClassification } from "@/lib/review/classification";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
 import type { ReviewMove } from "@/lib/review/game-review";
 import type { EngineEvaluation, TerminalReason } from "@/lib/review/interfaces";
 import type {
@@ -311,8 +312,8 @@ function boundedPrincipalVariation(
   return { text: formatted.text, plyCount: formatted.sanMoves.length };
 }
 
-/** Collect every authoritative fact an explanation may use. Invents nothing. */
-export function deriveExplanationEvidence(move: ReviewMove): ExplanationFacts {
+/** Every fact except the best line, which takes a replay to write out. */
+function deriveFactsWithoutLine(move: ReviewMove): ExplanationFacts {
   const ordinary =
     move.classification.status === "classified"
       ? move.classification.classification
@@ -369,6 +370,14 @@ export function deriveExplanationEvidence(move: ReviewMove): ExplanationFacts {
     candidateSeparation:
       move.specialClassification?.evidence.candidateOutcomeSeparation ?? null,
     candidateCount: move.specialClassification?.evidence.candidateCount ?? null,
+    principalVariation: null,
+  };
+}
+
+/** Collect every authoritative fact an explanation may use. Invents nothing. */
+export function deriveExplanationEvidence(move: ReviewMove): ExplanationFacts {
+  return {
+    ...deriveFactsWithoutLine(move),
     principalVariation: boundedPrincipalVariation(move),
   };
 }
@@ -464,17 +473,6 @@ function pawns(centipawns: number): string {
   return (centipawns / 100).toFixed(2);
 }
 
-function signedEvaluation(evaluation: EngineEvaluation): string {
-  if (evaluation.kind === "mate") {
-    return evaluation.moves < 0
-      ? `-M${Math.abs(evaluation.moves)}`
-      : `M${evaluation.moves}`;
-  }
-  if (evaluation.value === 0) return "0.00";
-  const value = evaluation.value / 100;
-  return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
-}
-
 const STATE_PHRASES: Record<ExplanationPositionState, string> = {
   "roughly-equal": "roughly equal",
   "slight-advantage": "slightly better for the player",
@@ -499,14 +497,18 @@ const TERMINAL_SUMMARIES: Record<TerminalReason, string> = {
 };
 
 function bestMoveDetail(facts: ExplanationFacts, lead: string): string | null {
+  // Its own first choice can still look bad to the search after it.
+  if (facts.playedBestMove === true) {
+    return "It was still the engine's top choice.";
+  }
   return facts.bestMoveSan ? `${lead} ${facts.bestMoveSan}.` : null;
 }
 
 function evaluationDetail(facts: ExplanationFacts): string | null {
   if (!facts.evaluationBefore || !facts.evaluationAfter) return null;
-  return `The position moves from ${signedEvaluation(
+  return `The position moves from ${formatEvaluation(
     facts.evaluationBefore,
-  )} to ${signedEvaluation(facts.evaluationAfter)}.`;
+  )} to ${formatEvaluation(facts.evaluationAfter)}.`;
 }
 
 function centipawnDifferenceDetail(facts: ExplanationFacts): string | null {
@@ -543,7 +545,7 @@ function materialLossSummary(facts: ExplanationFacts): string {
   ) {
     return `This move loses a ${PIECE_NAMES[material.replyCapturedPiece]}.`;
   }
-  return `This move loses ${lost} points of material.`;
+  return `This move loses ${lost} points of material in the analyzed line.`;
 }
 
 function missedMaterialDetail(facts: ExplanationFacts): string | null {
@@ -553,8 +555,8 @@ function missedMaterialDetail(facts: ExplanationFacts): string | null {
   if (gain <= 0) return null;
   const lead = facts.bestMoveSan
     ? `Best was ${facts.bestMoveSan}, winning`
-    : "The analyzed line wins";
-  return `${lead} ${gain} points of material.`;
+    : "A better move wins";
+  return `${lead} ${gain} points of material in the analyzed line.`;
 }
 
 function sacrificeDetail(facts: ExplanationFacts): string | null {
@@ -626,7 +628,7 @@ export function formatExplanation(
         summary: TERMINAL_SUMMARIES[facts.terminal?.reason ?? "draw"],
         details: compact([
           facts.evaluationBefore
-            ? `The position was ${signedEvaluation(
+            ? `The position was ${formatEvaluation(
                 facts.evaluationBefore,
               )} before the move.`
             : null,
@@ -844,17 +846,23 @@ function buildEvidence(
   return evidence;
 }
 
+/** Why a move is explained the way it is, without wording any of it. */
+export function explanationReason(move: ReviewMove): ExplanationReason {
+  return selectPrimaryExplanation(deriveFactsWithoutLine(move));
+}
+
 /**
  * Explain one reviewed move. Pure, engine-free, and stable: the same review
  * evidence always yields the same reason, summary, and details.
  */
 export function explainMove(move: ReviewMove): MoveExplanation {
-  const facts = deriveExplanationEvidence(move);
+  const facts = deriveFactsWithoutLine(move);
   const reason = selectPrimaryExplanation(facts);
+  if (PRINCIPAL_VARIATION_REASONS.includes(reason)) {
+    facts.principalVariation = boundedPrincipalVariation(move);
+  }
   const { summary, details } = formatExplanation(reason, facts);
-  const showLine =
-    facts.principalVariation !== null &&
-    PRINCIPAL_VARIATION_REASONS.includes(reason);
+  const showLine = facts.principalVariation !== null;
   // The line already opens with the engine's top choice, so naming it twice adds
   // nothing; the line is the more concrete of the two.
   const withoutBestMove = showLine
@@ -870,11 +878,4 @@ export function explainMove(move: ReviewMove): MoveExplanation {
     ...(rendered.length > 0 ? { details: rendered } : {}),
     evidence: buildEvidence(reason, facts),
   };
-}
-
-/** Explain every move of a completed review exactly once, in ply order. */
-export function explainReviewMoves(
-  moves: readonly ReviewMove[],
-): MoveExplanation[] {
-  return moves.map(explainMove);
 }

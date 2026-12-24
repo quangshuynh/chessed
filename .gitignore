@@ -45,3 +45,5 @@ next-env.d.ts
 # local coding-agent handoff
 /context.md
 /calibration/data/
+
+/.claude

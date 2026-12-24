@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  MEDIUM_PGN,
+  expectNoEngine,
   LONG_PGN,
+  MEDIUM_PGN,
   openImportedReview,
   openReview,
   SHORT_PGN,
@@ -44,9 +45,6 @@ for (const viewport of layoutViewports) {
       )!;
       const bottom = document.querySelector('[aria-label="Bottom player"]')!;
       const stack = document.querySelector<HTMLElement>("[data-board-stack]")!;
-      const review = document.querySelector<HTMLElement>(
-        "[data-review-panel]",
-      )!;
       const rect = (element: Element) => {
         const box = element.getBoundingClientRect();
         return {
@@ -63,13 +61,10 @@ for (const viewport of layoutViewports) {
         board: rect(board),
         bottom: rect(bottom),
         stack: rect(stack),
-        review: rect(review),
         viewport: { width: innerWidth, height: innerHeight },
         horizontalOverflow:
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
-        reviewOverflow: getComputedStyle(review).overflowY,
-        reviewScrollable: review.scrollHeight > review.clientHeight,
       };
     });
 
@@ -85,11 +80,13 @@ for (const viewport of layoutViewports) {
       expect(geometry.stack.bottom).toBeLessThanOrEqual(
         geometry.viewport.height + 1,
       );
-      expect(geometry.review.bottom).toBeLessThanOrEqual(
-        geometry.viewport.height + 1,
-      );
-      expect(geometry.reviewOverflow).toBe("auto");
-      if (viewport.height <= 768) expect(geometry.reviewScrollable).toBe(true);
+      // It stays there while the review beside it is read to the end.
+      await page
+        .locator("[data-review-panel]")
+        .evaluate((panel) => panel.scrollIntoView({ block: "end" }));
+      await expect(page.locator("[data-board-stack]")).toBeInViewport({
+        ratio: 0.99,
+      });
     } else {
       expect(geometry.stack.height).toBeLessThanOrEqual(
         geometry.viewport.height + 1,
@@ -231,7 +228,7 @@ test("runs the real worker/WASM review path and cleans up", async ({
       (element) => element.scrollWidth <= element.clientWidth,
     ),
   ).toBe(true);
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 });
 
 test("keeps completed accuracy with a Black reviewed player and clears it on game switch", async ({
@@ -267,7 +264,7 @@ test("cancels a real analysis and completes a clean second run", async ({
   await expect.poll(() => stockfishWorkerCount(page)).toBe(1);
   await page.getByRole("button", { name: "Cancel analysis" }).click();
   await expect(page.getByText(/No partial review was kept/)).toBeVisible();
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 
   await page.getByRole("button", { name: "Analyze Again" }).click();
   await expect(page.getByRole("button", { name: "Analyze Again" })).toBeVisible(
@@ -275,7 +272,7 @@ test("cancels a real analysis and completes a clean second run", async ({
       timeout: 120_000,
     },
   );
-  await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
+  await expectNoEngine(page);
 });
 
 test("sounds only deliberate destination navigation and persists mute", async ({

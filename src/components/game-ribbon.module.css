@@ -1,0 +1,48 @@
+.ribbon {
+  min-width: 0;
+  display: grid;
+  gap: 0.25rem;
+  forced-color-adjust: none;
+}
+.ribbon svg {
+  width: 100%;
+  height: 1.5rem;
+  display: block;
+  background: var(--ebony);
+  border-radius: 0.2rem;
+}
+.ribbon path {
+  fill: var(--maple);
+}
+.ribbon line {
+  stroke: #8a8a86;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.marks {
+  position: relative;
+  height: 0.5rem;
+  margin: 0 0.25rem;
+}
+.marks span {
+  position: absolute;
+  top: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: -0.25rem;
+  border-radius: 50%;
+}
+.marks [data-mark="open"] {
+  background: var(--accent);
+}
+.marks [data-mark="current"] {
+  background: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+/* Hollow once solved, so the state never rests on color alone. */
+.marks [data-mark="solved"] {
+  border: 1.5px solid var(--text-muted);
+}

@@ -1,0 +1,40 @@
+.page {
+  min-height: 60vh;
+  padding: 1.25rem var(--page-gutter);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  text-align: center;
+}
+.page h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.page p {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+.page h1 + p {
+  margin-top: 0.5rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+/* Most waits are too short to read; show the text only when it helps. */
+.page[data-waiting] p {
+  font-size: 1.1rem;
+  animation: appear 0.2s 0.35s both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
 
+import { REVIEW_SEARCH_PLAN, WORKER_URL } from "@/lib/analysis/engine-profile";
 import {
   EngineAnalysisError,
   EngineInitializationError,
@@ -13,16 +14,18 @@ import {
 } from "@/lib/analysis/uci";
 import type {
   EngineAnalyzer,
+  EngineFactory,
   EngineIdentity,
   PositionAnalysis,
   PositionAnalysisRequest,
 } from "@/lib/review/interfaces";
 
-export const DEFAULT_ANALYSIS_DEPTH = 12;
-export const DEFAULT_CANDIDATE_COUNT = 1;
+export const DEFAULT_ANALYSIS_DEPTH = REVIEW_SEARCH_PLAN.baseline.depth;
+export const DEFAULT_CANDIDATE_COUNT = REVIEW_SEARCH_PLAN.baseline.candidates;
 export const MAX_CANDIDATE_COUNT = 3;
+/** For one search, and for the engine to give a sign of life while it loads. */
 const DEFAULT_TIMEOUT_MS = 30_000;
-const WORKER_URL = "/stockfish/stockfish-18-lite-single.js";
+const TIMEOUT_TICKS = 30;
 
 export interface UciWorker {
   postMessage(message: string): void;
@@ -43,8 +46,42 @@ export interface UciWorker {
 }
 
 export interface StockfishAnalyzerOptions {
-  createWorker?: () => UciWorker;
+  createWorker?: (onDownload: (share: number) => void) => UciWorker;
+  /** Hears how much of the engine has arrived, from 0 to 1. */
+  onLoading?: (share: number) => void;
   timeoutMs?: number;
+}
+
+/** The engine every page uses unless it is given another. */
+export const createStockfishAnalyzer: EngineFactory = (options) =>
+  new StockfishAnalyzer(options);
+
+function startWorker(onDownload: (share: number) => void): UciWorker {
+  const worker = new Worker(WORKER_URL);
+  // The loader reports its download to a port, apart from the UCI messages.
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = ({ data }: MessageEvent<{ percent: number }>) => {
+    onDownload(data.percent);
+    if (data.percent >= 1) port1.close();
+  };
+  worker.postMessage({ progressPort: port2 }, [port2]);
+  return worker as UciWorker;
+}
+
+/**
+ * Expires after this much running time; returns a function that calls it off.
+ * A computer that wakes from sleep delivers one late tick, where a single
+ * timer would find all of its time gone and give up on a healthy engine.
+ */
+function startTimeout(ms: number, onExpired: () => void): () => void {
+  let left = TIMEOUT_TICKS;
+  const timer = setInterval(() => {
+    left -= 1;
+    if (left > 0) return;
+    clearInterval(timer);
+    onExpired();
+  }, ms / TIMEOUT_TICKS);
+  return () => clearInterval(timer);
 }
 
 export class StockfishAnalyzer implements EngineAnalyzer {
@@ -53,12 +90,15 @@ export class StockfishAnalyzer implements EngineAnalyzer {
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
   private activeCancellation?: (error: Error) => void;
-  private readonly createWorker: () => UciWorker;
+  private readonly createWorker: NonNullable<
+    StockfishAnalyzerOptions["createWorker"]
+  >;
+  private readonly onLoading: StockfishAnalyzerOptions["onLoading"];
   private readonly timeoutMs: number;
 
   constructor(options: StockfishAnalyzerOptions = {}) {
-    this.createWorker =
-      options.createWorker ?? (() => new Worker(WORKER_URL) as UciWorker);
+    this.createWorker = options.createWorker ?? startWorker;
+    this.onLoading = options.onLoading;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
@@ -85,36 +125,52 @@ export class StockfishAnalyzer implements EngineAnalyzer {
     }
     if (this.initialization) return this.initialization;
 
-    const worker = this.createWorker();
+    let onDownload: ((share: number) => void) | null = null;
+    const worker = this.createWorker((share) => onDownload?.(share));
     this.worker = worker;
     this.initialization = new Promise((resolve, reject) => {
       let identity: EngineIdentity = { name: "Stockfish" };
-      const fail = (error: Error) => {
-        clearTimeout(timer);
+      let stopTimeout = () => {};
+      // Also ends listening: errors of a broken worker still arrive after it
+      // was terminated, when the next one may already be at work.
+      const stopWaiting = () => {
+        stopTimeout();
+        onDownload = null;
         this.activeCancellation = undefined;
+        worker.removeEventListener("message", onMessage);
+        worker.removeEventListener("error", onError);
+      };
+      const fail = (error: Error) => {
+        stopWaiting();
         this.resetWorker();
         reject(error);
       };
-      const timer = setTimeout(
-        () => fail(new EngineInitializationError()),
-        this.timeoutMs,
-      );
+      // Counts from the last sign of life: a slow connection may well need
+      // longer than this for the whole engine.
+      const waitAgain = () => {
+        stopTimeout();
+        stopTimeout = startTimeout(this.timeoutMs, () =>
+          fail(new EngineInitializationError()),
+        );
+      };
+      onDownload = (share) => {
+        waitAgain();
+        this.onLoading?.(share);
+      };
       const onError = () => fail(new EngineInitializationError());
       const onMessage = (event: MessageEvent<string>) => {
         const line = String(event.data).trim();
         identity = parseEngineIdentity(line) ?? identity;
         if (line === "uciok") worker.postMessage("isready");
         if (line === "readyok") {
-          clearTimeout(timer);
-          this.activeCancellation = undefined;
-          worker.removeEventListener("message", onMessage);
-          worker.removeEventListener("error", onError);
+          stopWaiting();
           resolve(identity);
         }
       };
       worker.addEventListener("error", onError);
       worker.addEventListener("message", onMessage);
       this.activeCancellation = fail;
+      waitAgain();
       worker.postMessage("uci");
     });
     return this.initialization;
@@ -156,8 +212,24 @@ export class StockfishAnalyzer implements EngineAnalyzer {
         "Analysis depth must be an integer from 1 through 99.",
       );
     }
+    const searchMoves = request.searchMoves;
+    if (searchMoves) {
+      // The engine drops unknown moves and may then search all of them.
+      const legal = new Set(
+        chess
+          .moves({ verbose: true })
+          .map(({ from, promotion, to }) => `${from}${to}${promotion ?? ""}`),
+      );
+      if (
+        searchMoves.length === 0 ||
+        !searchMoves.every((move) => legal.has(move))
+      ) {
+        throw new RangeError("Search moves must be legal in the position.");
+      }
+    }
 
     const identity = await this.initialize();
+    request.signal?.throwIfAborted();
     const worker = this.worker;
     if (!worker) throw new EngineInitializationError();
 
@@ -171,7 +243,7 @@ export class StockfishAnalyzer implements EngineAnalyzer {
         if (settled) return;
         settled = true;
         this.activeCancellation = undefined;
-        clearTimeout(timer);
+        stopTimeout();
         request.signal?.removeEventListener("abort", abort);
         worker.removeEventListener("message", onMessage);
         worker.removeEventListener("error", onError);
@@ -213,10 +285,10 @@ export class StockfishAnalyzer implements EngineAnalyzer {
           request.signal?.reason ?? new DOMException("Aborted", "AbortError"),
         );
       };
-      const timer = setTimeout(() => {
+      const stopTimeout = startTimeout(this.timeoutMs, () => {
         worker.postMessage("stop");
         finish(new EngineTimeoutError());
-      }, this.timeoutMs);
+      });
 
       this.activeCancellation = (error) => {
         worker.postMessage("stop");
@@ -238,8 +310,15 @@ export class StockfishAnalyzer implements EngineAnalyzer {
       worker.addEventListener("error", onError);
       worker.addEventListener("message", onMessage);
       worker.postMessage(`setoption name MultiPV value ${candidateCount}`);
+      if (request.independent) {
+        worker.postMessage("setoption name Clear Hash");
+      }
       worker.postMessage(`position fen ${chess.fen()}`);
-      worker.postMessage(`go depth ${requested.value}`);
+      worker.postMessage(
+        `go depth ${requested.value}${
+          searchMoves ? ` searchmoves ${searchMoves.join(" ")}` : ""
+        }`,
+      );
     });
   }
 

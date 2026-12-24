@@ -5,9 +5,13 @@ request the games. The reviewed player appears at the bottom and the opponent
 appears at the top, whether the reviewed player has White or Black.
 
 Manual PGNs do not identify a reviewed player and therefore start with White at
-the bottom. The **Flip Board** control reverses the current visual orientation
-and moves the player identity rows with their physical board sides. Selecting a
-different game resets the board to that game's derived initial orientation.
+the bottom. **Your side** on the review page sets it. The choice turns the board,
+is saved with the game, and decides which filters, results, and mistakes count as
+the reader's own.
+
+The **Flip Board** control only reverses the current view and moves the player
+identity rows with their physical board sides. Selecting a different game resets
+the board to that game's initial orientation.
 
 Orientation is presentation state only. The move list remains conventional
 White-then-Black score-sheet order, selected plies and reconstructed positions
@@ -16,16 +20,21 @@ remain White-relative.
 
 ## Responsive review layout
 
-The opponent row, board, and reviewed-player row form one board stack. Its
-board is constrained by both column width and dynamic viewport height, with a
-40rem desktop maximum. On wide screens the review sidebar uses the remaining
-viewport height and scrolls independently, so long analysis or move history
-does not stretch the board column.
+The opponent row, board, and reviewed-player row form one board stack. Review and
+practice share the frame around it (`src/components/workspace.module.css`), so
+the board keeps its place when moving between them.
 
-At widths up to 980px the page becomes a single column and ordinary page
-scrolling places analysis below the intact board stack. A 16rem board is the
-practical minimum, including mobile landscape and effective small viewports
-created by browser zoom. Below the 32rem desktop-height threshold, page
-scrolling is intentionally preferred to shrinking pieces further. `dvh` is
-used for changing mobile browser chrome, with `vh` retained as the desktop page
-height fallback for browsers that do not support dynamic viewport units.
+| Screen                                | Layout                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| From 61.25rem wide                    | The board beside everything else                                                           |
+| From 40rem wide, less than 32rem high | The same with a smaller board and less around it: a phone on its side, or a zoomed-in page |
+| Anything else                         | One column: the board first, then its controls and the analysis                            |
+
+The page always scrolls as a whole. Where there are two columns, the board and
+its controls stay in sight while the analysis scrolls past them. Only the list of
+moves has a scroll area of its own, so a long game does not push everything below
+it out of reach.
+
+The board is limited by both the width and the height that is left (`dvh`), to
+between 16rem and 48rem. A phone on its side may go down to 13rem, so that board
+and controls fit on the screen together. Pieces never shrink further than that.

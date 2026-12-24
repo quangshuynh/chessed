@@ -20,6 +20,13 @@ export interface PositionAnalysisRequest {
   limit?: AnalysisLimit;
   /** Bounded ranked engine candidates. The adapter clamps this to its policy. */
   candidateCount?: number;
+  /** Compare only these legal moves instead of searching every move. */
+  searchMoves?: readonly string[];
+  /**
+   * Forget earlier searches first, so the same request always gives the same
+   * answer. Whole-game analysis shares its hash on purpose and leaves this off.
+   */
+  independent?: boolean;
   signal?: AbortSignal;
 }
 
@@ -101,3 +108,8 @@ export interface EngineAnalyzer {
   analyzePosition(request: PositionAnalysisRequest): Promise<PositionAnalysis>;
   dispose(): void;
 }
+
+/** Makes an engine; `onLoading` hears how much has arrived, from 0 to 1. */
+export type EngineFactory = (options?: {
+  onLoading?: (share: number) => void;
+}) => EngineAnalyzer;

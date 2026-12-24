@@ -7,18 +7,35 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
+import { EngineInitializationError } from "@/lib/analysis/errors";
 import { parsePgnToReviewGame } from "@/lib/chess/pgn";
+import { GameLibrary } from "@/lib/library/game-library";
+import { createMemoryStorage } from "@/lib/library/memory-storage";
 import {
   buildWholeGameReview,
   type WholeGameReview,
 } from "@/lib/review/game-review";
 import { renderReviewReport } from "@/lib/review/markdown-report";
-import type { EngineAnalyzer, EngineEvaluation } from "@/lib/review/interfaces";
+import type {
+  EngineAnalyzer,
+  EngineEvaluation,
+  EngineFactory,
+} from "@/lib/review/interfaces";
 import type { ReviewSessionPayload } from "@/lib/review/session-store";
+import { brokenStorage } from "@/test-support/broken-storage";
 
 import { ReviewPage } from "./review-page";
 
@@ -55,9 +72,17 @@ vi.mock("react-chessboard", () => ({
   ),
 }));
 
+/** Each test gets its own, so no review survives into the next one. */
+let library: GameLibrary;
+beforeEach(() => {
+  library = new GameLibrary({ device: null });
+});
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  // Makes the preferences module read the now empty storage again.
+  window.dispatchEvent(new StorageEvent("storage"));
 });
 
 const pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5";
@@ -174,12 +199,13 @@ function analyzer() {
 function renderPage(
   options: {
     reviewRunner?: typeof import("@/lib/analysis/review-game").reviewGame;
-    analyzerFactory?: () => EngineAnalyzer;
+    analyzerFactory?: EngineFactory;
     profileLoader?: (
       username: string,
     ) => Promise<import("@/lib/sources/chesscom/types").ChessComPlayerProfile>;
     soundPlayer?: (sound: import("@/lib/chess/move-sound").MoveSound) => void;
     session?: ReviewSessionPayload;
+    initialPly?: number;
     clipboardWriter?: (text: string) => Promise<void>;
     reportDownloader?: (file: import("./review-page").ReportFile) => void;
   } = {},
@@ -187,7 +213,9 @@ function renderPage(
   return render(
     <ReviewPage
       sessionId="session"
+      library={library}
       sessionReader={() => options.session ?? session}
+      initialPly={options.initialPly}
       analyzerFactory={options.analyzerFactory ?? analyzer}
       reviewRunner={options.reviewRunner}
       profileLoader={options.profileLoader}
@@ -206,6 +234,22 @@ async function loaded() {
 }
 
 describe("review-page analysis workflow", () => {
+  it("names the browser tab after the game while it is open", async () => {
+    document.title = "Review | Chessed";
+    const { unmount } = renderPage();
+    await loaded();
+    await waitFor(() => expect(document.title).toBe("Alice vs Bob | Chessed"));
+    unmount();
+    expect(document.title).toBe("Review | Chessed");
+
+    const next = renderPage();
+    await waitFor(() => expect(document.title).toBe("Alice vs Bob | Chessed"));
+    // The next page brings its own title before this one is gone.
+    document.title = "Library | Chessed";
+    next.unmount();
+    expect(document.title).toBe("Library | Chessed");
+  });
+
   const distinctAccuracy: WholeGameReview["accuracy"] = {
     white: { value: 91.2, scoredMoveCount: 3, unavailableMoveCount: 0 },
     black: { value: 73.4, scoredMoveCount: 1, unavailableMoveCount: 1 },
@@ -229,6 +273,31 @@ describe("review-page analysis workflow", () => {
     expect(screen.getByText("73.4%")).toBeTruthy();
     expect(screen.getByText("1 scored · 1 unavailable")).toBeTruthy();
     expect(screen.queryByText("3 scored")).toBeNull();
+  });
+
+  it("puts into words what stands beside each player", async () => {
+    renderPage({
+      reviewRunner: vi.fn().mockResolvedValue(fakeReview(distinctAccuracy)),
+    });
+    await loaded();
+    const player = (name: string) =>
+      within(screen.getByRole("group", { name }));
+    expect(
+      player("Bottom player").getByText(
+        "White player Chessed Accuracy not analyzed",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Game" }));
+    expect(
+      await player("Bottom player").findByText(
+        "White player Chessed Accuracy 91.2%. 3 scored",
+      ),
+    ).toBeTruthy();
+    expect(
+      player("Top player").getByText(
+        "Black player Chessed Accuracy 73.4%. 1 scored · 1 unavailable",
+      ),
+    ).toBeTruthy();
   });
 
   it.each([
@@ -335,7 +404,7 @@ describe("review-page analysis workflow", () => {
     ).toContain("Bob");
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
-    ).toEqual(["", "White", "Black"]);
+    ).toEqual(["Move", "White", "Black"]);
   });
 
   it("resets a manual flip to each newly selected game's reviewed-player perspective", async () => {
@@ -364,6 +433,7 @@ describe("review-page analysis workflow", () => {
     const view = render(
       <ReviewPage
         sessionId="black"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         soundPlayer={vi.fn()}
@@ -376,6 +446,7 @@ describe("review-page analysis workflow", () => {
     view.rerender(
       <ReviewPage
         sessionId="white"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         soundPlayer={vi.fn()}
@@ -427,6 +498,17 @@ describe("review-page analysis workflow", () => {
     fireEvent.error(white.querySelector("img")!);
     expect(white.querySelector("img")).toBeNull();
     expect(white.textContent).toContain("W");
+  });
+
+  it("starts a name with a whole character, whatever it is", async () => {
+    const pgn = '[White " 🦊fox"]\n[Black "émile"]\n\n1. e4';
+    renderPage({ session: { ...session, pgn, summary: undefined } });
+    await loaded();
+    const initial = (color: string) =>
+      document.querySelector(`[data-player-color="${color}"] [data-color]`)
+        ?.textContent;
+    expect(initial("white")).toBe("🦊");
+    expect(initial("black")).toBe("É");
   });
 
   it("never queries manual PGN names and renders neutral avatar fallbacks", async () => {
@@ -495,9 +577,33 @@ describe("review-page analysis workflow", () => {
   });
 
   it("explains a missing browser session", async () => {
-    render(<ReviewPage sessionId="missing" sessionReader={() => undefined} />);
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(/Review session not found/)).toBeTruthy();
+    render(
+      <ReviewPage
+        sessionId="missing"
+        library={new GameLibrary({ device: createMemoryStorage() })}
+        sessionReader={() => undefined}
+      />,
+    );
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Game not found",
+    );
+    expect(alert.getByText(/opened in another browser/)).toBeTruthy();
+  });
+
+  it("does not call a game missing when saved games cannot be reached", async () => {
+    render(
+      <ReviewPage
+        sessionId="unknown"
+        library={new GameLibrary({ device: brokenStorage() })}
+        sessionReader={() => undefined}
+      />,
+    );
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByRole("heading", { level: 1 }).textContent).toMatch(
+      /cannot be reached/,
+    );
+    expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
   it("does not start analysis automatically and keeps initial navigation usable", async () => {
@@ -542,24 +648,34 @@ describe("review-page analysis workflow", () => {
     );
   });
 
-  it("scrolls only an out-of-view selected cell and respects reduced motion", async () => {
+  it("scrolls the list, and nothing around it, to keep the selected move in sight", async () => {
     renderPage();
     await loaded();
     const grid = screen.getByRole("grid", { name: "Move history" });
-    const target = screen.getByRole("button", { name: "White move Bb5" });
-    grid.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect;
-    target.getBoundingClientRect = () => ({ top: 120, bottom: 160 }) as DOMRect;
-    const scrollIntoView = vi.fn();
-    target.scrollIntoView = scrollIntoView;
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const place = (element: Element, top: number, bottom: number) => {
+      element.getBoundingClientRect = () =>
+        ({ top, bottom, height: bottom - top }) as DOMRect;
+    };
+    place(grid, 100, 300);
+    place(grid.firstElementChild!, 100, 130);
+    const scrollBy = vi.fn();
+    grid.scrollBy = scrollBy;
+    const visit = (name: string, top: number) => {
+      const move = screen.getByRole("button", { name });
+      place(move, top, top + 40);
+      fireEvent.click(move);
+    };
 
-    target.focus();
-    fireEvent.click(target);
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "nearest",
-      behavior: "auto",
-    });
-    expect(document.activeElement).toBe(target);
+    visit("White move e4", 130);
+    expect(scrollBy).not.toHaveBeenCalled();
+    visit("White move Bb5", 320);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: 60, behavior: "smooth" });
+
+    // Whatever lies under the column names is out of sight as well.
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    visit("White move Nf3", 110);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -20, behavior: "auto" });
+    expect(scrollBy).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
 
@@ -585,6 +701,49 @@ describe("review-page analysis workflow", () => {
     expect(runner).toHaveBeenCalledTimes(1);
     expect(factory).toHaveBeenCalledTimes(1);
     await act(async () => resolve(fakeReview()));
+  });
+
+  it("says how far Stockfish has loaded once that takes a while", async () => {
+    let report: (share: number) => void = () => undefined;
+    const pending = Promise.withResolvers<WholeGameReview>();
+    renderPage({
+      reviewRunner: () => pending.promise,
+      analyzerFactory: (options) => {
+        report = options?.onLoading ?? report;
+        return analyzer();
+      },
+    });
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Game" }));
+    const says = async (share: number, text: string) => {
+      act(() => report(share));
+      expect(await screen.findByText(text)).toBeTruthy();
+    };
+    act(() => report(0.12));
+    // Usually this is over in a blink, and a flash of other text is no help.
+    expect(screen.getByText("Analyzing 0 / 6 steps")).toBeTruthy();
+    await says(0.4299, "Loading Stockfish, 42%");
+    expect(
+      screen.getByRole("progressbar", { name: "Loading Stockfish" }),
+    ).toMatchObject({ value: 42, max: 100 });
+    expect(screen.getByText(/^Stockfish is loading/)).toBeTruthy();
+    await says(1, "Analyzing 0 / 6 steps");
+    expect(screen.getByText(/^Stockfish is analyzing/)).toBeTruthy();
+    await act(async () => pending.resolve(fakeReview()));
+    act(() => report(0.5));
+    expect(screen.queryByText(/Loading Stockfish/)).toBeNull();
+  });
+
+  it("blames the connection when Stockfish cannot be loaded", async () => {
+    const failure = new EngineInitializationError();
+    const runner = vi.fn().mockRejectedValue(failure);
+    renderPage({ reviewRunner: runner });
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Game" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Stockfish could not be loaded. Check your connection, then try again.",
+    );
+    expect(screen.getByRole("button", { name: "Analyze Again" })).toBeTruthy();
   });
 
   it("cancels without partial results, disposes, and permits retry", async () => {
@@ -618,6 +777,45 @@ describe("review-page analysis workflow", () => {
     expect(analyzers).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Analyze Again" }));
     expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the keyboard focus where the analysis is reported", async () => {
+    const runs: PromiseWithResolvers<WholeGameReview>[] = [];
+    renderPage({
+      reviewRunner: () => {
+        const run = Promise.withResolvers<WholeGameReview>();
+        runs.push(run);
+        return run.promise;
+      },
+    });
+    await loaded();
+    const use = (name: string) => {
+      const control = screen.getByRole("button", { name });
+      act(() => control.focus());
+      fireEvent.click(control);
+      return control;
+    };
+    const message = () =>
+      screen
+        .getAllByRole("status")
+        .find((element) => element.dataset.state !== undefined);
+
+    use("Analyze Game");
+    expect(document.activeElement).toBe(message());
+    expect(message()?.textContent).toMatch(/Stockfish is analyzing/);
+    use("Cancel analysis");
+    expect(document.activeElement).toBe(message());
+    use("Analyze Again");
+    act(() => screen.getByRole("button", { name: "Cancel analysis" }).focus());
+    await act(async () => runs[1].resolve(fakeReview()));
+    expect(document.activeElement).toBe(message());
+
+    // This one is in the summary, which goes away with the review.
+    use("Analyze Again");
+    expect(document.activeElement).toBe(message());
+    act(() => screen.getByRole("button", { name: "Cancel analysis" }).focus());
+    await act(async () => runs[2].reject(new Error("No engine today.")));
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
   });
 
   it("resets progress on a repeated run and ignores stale completion", async () => {
@@ -679,6 +877,7 @@ describe("review-page analysis workflow", () => {
     const view = render(
       <ReviewPage
         sessionId="first"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -691,6 +890,7 @@ describe("review-page analysis workflow", () => {
     view.rerender(
       <ReviewPage
         sessionId="second"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -893,12 +1093,22 @@ describe("review-page evaluation graph", () => {
     expect(graph().getAttribute("aria-valuenow")).toBe("1");
   });
 
-  it("jumps to the first and last position with Home and End", async () => {
+  it("answers to every key a slider should, and to no combination", async () => {
     await analyzed();
-    fireEvent.keyDown(graph(), { key: "End" });
-    expect(graph().getAttribute("aria-valuenow")).toBe("5");
-    fireEvent.keyDown(graph(), { key: "Home" });
-    expect(graph().getAttribute("aria-valuenow")).toBe("0");
+    const after = (key: string, modifiers = {}) => {
+      fireEvent.keyDown(graph(), { key, ...modifiers });
+      return graph().getAttribute("aria-valuenow");
+    };
+    expect(after("End")).toBe("5");
+    expect(after("ArrowUp")).toBe("5");
+    expect(after("ArrowDown")).toBe("4");
+    expect(after("ArrowLeft")).toBe("3");
+    expect(after("ArrowUp")).toBe("4");
+    // Ten moves at a time, but never off the graph.
+    expect(after("PageDown")).toBe("0");
+    expect(after("PageUp")).toBe("5");
+    expect(after("Home", { ctrlKey: true })).toBe("5");
+    expect(after("Home")).toBe("0");
   });
 
   it("reports the semantic value rather than a bounded plot value", async () => {
@@ -983,6 +1193,7 @@ describe("review-page evaluation graph", () => {
     const view = render(
       <ReviewPage
         sessionId="first"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -995,6 +1206,7 @@ describe("review-page evaluation graph", () => {
     view.rerender(
       <ReviewPage
         sessionId="second"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -1091,6 +1303,7 @@ describe("review-page evaluation graph", () => {
     const view = render(
       <ReviewPage
         sessionId="first"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -1105,6 +1318,7 @@ describe("review-page evaluation graph", () => {
     view.rerender(
       <ReviewPage
         sessionId="second"
+        library={library}
         sessionReader={(id) => sessions[id]}
         analyzerFactory={analyzer}
         reviewRunner={runner}
@@ -1148,7 +1362,8 @@ function cleanReview(): WholeGameReview {
 }
 
 function plyLabel() {
-  return document.querySelector('[class*="navigation"] p')?.textContent;
+  return screen.getByRole("button", { name: "Previous" }).nextElementSibling
+    ?.textContent;
 }
 
 function boardFen() {
@@ -1156,12 +1371,12 @@ function boardFen() {
 }
 
 function activeKeydownListeners(spy: {
-  add: ReturnType<typeof vi.spyOn>;
-  remove: ReturnType<typeof vi.spyOn>;
+  add: MockInstance<typeof window.addEventListener>;
+  remove: MockInstance<typeof window.removeEventListener>;
 }) {
-  const count = (mock: ReturnType<typeof vi.spyOn>) =>
-    mock.mock.calls.filter(([type]) => type === "keydown").length;
-  return count(spy.add) - count(spy.remove);
+  const count = (calls: readonly (readonly unknown[])[]) =>
+    calls.filter(([type]) => type === "keydown").length;
+  return count(spy.add.mock.calls) - count(spy.remove.mock.calls);
 }
 
 describe("keyboard move navigation", () => {
@@ -1184,16 +1399,33 @@ describe("keyboard move navigation", () => {
     fireEvent.keyDown(window, { key: "ArrowRight" });
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(plyLabel()).toBe("Ply 5 / 5");
-    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    // It stays reachable, so whoever pressed it does not lose their place.
+    const next = screen.getByRole("button", { name: "Next" });
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(next);
+    expect(plyLabel()).toBe("Ply 5 / 5");
     for (let press = 4; press >= 0; press -= 1) {
       fireEvent.keyDown(window, { key: "ArrowLeft" });
     }
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     expect(plyLabel()).toBe("Starting position / 5");
   });
+
+  it.each([
+    [3, 3],
+    // Typed by hand, or meant for a longer game.
+    [40, 5],
+  ])(
+    "opens at the move a link points to and goes on from there (%i)",
+    async (initialPly, shown) => {
+      renderPage({ initialPly });
+      await loaded();
+      expect(plyLabel()).toBe(`Ply ${shown} / 5`);
+      expect(boardFen()).toBe(game.positions[shown]);
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(boardFen()).toBe(game.positions[shown - 1]);
+    },
+  );
 
   it("consumes a handled arrow but not modified or unrelated keys", async () => {
     renderPage();

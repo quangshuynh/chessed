@@ -17,6 +17,7 @@
     "test:calibration": "cross-env CHESSED_CALIBRATION=1 playwright test e2e/special-calibration.spec.ts",
     "test:accuracy-calibration": "cross-env CHESSED_ACCURACY_CALIBRATION=1 playwright test e2e/accuracy-calibration.spec.ts",
     "test:performance-calibration": "cross-env CHESSED_PERFORMANCE_CALIBRATION=1 playwright test e2e/performance-calibration-v2.spec.ts --workers=1",
+    "test:practice-calibration": "cross-env CHESSED_PRACTICE_CALIBRATION=1 playwright test e2e/practice-calibration.spec.ts",
     "test:e2e:perf": "cross-env CHESSED_PERF=1 playwright test e2e/performance.spec.ts",
     "test:e2e:soak": "cross-env CHESSED_SOAK=1 playwright test e2e/confirmation-soak.spec.ts",
     "format": "prettier --check .",
@@ -24,7 +25,7 @@
   },
   "dependencies": {
     "chess.js": "^1.4.0",
-    "next": "16.3.5",
+    "next": "16.5.2",
     "react": "19.2.8",
     "react-chessboard": "^5.12.1",
     "react-dom": "19.2.8",
@@ -33,15 +34,16 @@
   "devDependencies": {
     "@playwright/test": "^1.55.0",
     "@testing-library/react": "^16.3.3",
-    "cross-env": "^10.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "cross-env": "^10.0.0",
     "eslint": "^9",
-    "eslint-config-next": "16.3.5",
+    "eslint-config-next": "16.5.2",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^30.0.1",
     "prettier": "^3.9.6",
     "typescript": "^5",
-    "vitest": "^3.2.6"
+    "vitest": "^4.1.12"
   }
 }

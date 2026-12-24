@@ -1,0 +1,110 @@
+.list {
+  min-height: 0;
+  overflow: auto;
+  /* Focus must not end up under the column names. */
+  scroll-padding-top: 1.6rem;
+  scrollbar-color: #57575b transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.heading,
+.row {
+  display: grid;
+  grid-template-columns: 2.25rem repeat(2, minmax(0, 1fr));
+  gap: 0.15rem;
+}
+.heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 0.25rem;
+  color: var(--text-muted);
+  background: var(--surface);
+  font-size: 0.82rem;
+}
+.heading span {
+  padding-left: 0.45rem;
+}
+.row {
+  border-top: 1px solid var(--border);
+}
+.row > [role="gridcell"] {
+  min-width: 0;
+}
+.number {
+  padding: 0.4rem 0.35rem 0 0;
+  color: #8f8f89;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.move {
+  width: 100%;
+  min-height: 2.15rem;
+  padding: 0.25rem 0.45rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 0.3rem;
+  cursor: pointer;
+  text-align: left;
+}
+.move:hover {
+  background: var(--surface-hover);
+}
+.move:focus-visible {
+  outline-offset: -3px;
+}
+.move[aria-current="step"] {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+.san {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label[data-label="inaccuracy"] {
+  color: var(--caution);
+}
+.label[data-label="mistake"] {
+  color: #ffc18e;
+}
+.label[data-label="blunder"],
+.label[data-label="miss"] {
+  color: var(--danger);
+}
+.label[data-label="great"],
+.label[data-label="brilliant"] {
+  color: #a9d8f0;
+}
+.move[aria-current="step"] .label {
+  color: var(--accent-contrast);
+}
+.empty {
+  min-height: 2.15rem;
+  display: block;
+}
+@media (pointer: coarse), (max-width: 61.24rem) {
+  .move,
+  .empty {
+    min-height: 2.75rem;
+  }
+  .move {
+    align-items: center;
+  }
+  .number {
+    padding-top: 0.7rem;
+  }
+}

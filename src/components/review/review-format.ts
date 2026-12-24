@@ -1,44 +1,33 @@
-import type { OrdinaryMoveClassification } from "@/lib/review/classification";
 import type { EvaluationGraphPoint } from "@/lib/review/evaluation-graph";
-import type { EngineEvaluation, TerminalReason } from "@/lib/review/interfaces";
-import type { SpecialMoveClassification } from "@/lib/review/special-classification";
+import { formatEvaluation } from "@/lib/review/format-evaluation";
+import type { ReviewMove } from "@/lib/review/game-review";
+import type { TerminalReason } from "@/lib/review/interfaces";
 import type { PlayerAccuracy } from "@/lib/review/accuracy";
+import { shownLabel, type ShownLabel } from "@/lib/review/shown-label";
 
-const CLASSIFICATION_LABELS: Record<OrdinaryMoveClassification, string> = {
+const LABELS: Record<ShownLabel, string> = {
   best: "Best",
   good: "Good",
   inaccuracy: "Inaccuracy",
   mistake: "Mistake",
   blunder: "Blunder",
+  great: "Great",
+  brilliant: "Brilliant",
+  miss: "Miss",
 };
-const SPECIAL_CLASSIFICATION_LABELS: Record<SpecialMoveClassification, string> =
-  {
-    great: "Great",
-    brilliant: "Brilliant",
-    miss: "Miss",
-  };
 
-export function formatEvaluation(evaluation: EngineEvaluation): string {
-  if (evaluation.kind === "mate") {
-    return evaluation.moves < 0
-      ? `-M${Math.abs(evaluation.moves)}`
-      : `M${evaluation.moves}`;
-  }
-  if (evaluation.value === 0) return "0.00";
-  const pawns = evaluation.value / 100;
-  return `${pawns > 0 ? "+" : ""}${pawns.toFixed(2)}`;
+export interface MoveLabel {
+  key: ShownLabel | "unavailable";
+  text: string;
 }
 
-export function formatSpecialClassification(
-  classification: SpecialMoveClassification,
-): string {
-  return SPECIAL_CLASSIFICATION_LABELS[classification];
-}
-
-export function formatClassification(
-  classification: OrdinaryMoveClassification,
-): string {
-  return CLASSIFICATION_LABELS[classification];
+export function moveLabel(
+  move: Pick<ReviewMove, "classification" | "specialClassification">,
+): MoveLabel {
+  const key = shownLabel(move);
+  return key
+    ? { key, text: LABELS[key] }
+    : { key: "unavailable", text: "Unavailable" };
 }
 
 export function formatTerminalReason(reason: TerminalReason): string {

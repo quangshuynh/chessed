@@ -38,6 +38,12 @@ describe("move sounds", () => {
     ).toEqual(["move"]);
   });
 
+  it("needs nothing but the notation, so any board can use it", () => {
+    expect(
+      ["Nf3", "exd8=Q", "Bb5+", "Qxf7#"].map((san) => getMoveSound({ san })),
+    ).toEqual(["move", "capture", "check", "checkmate"]);
+  });
+
   it("gives check and checkmate precedence over capture", () => {
     expect(
       sounds('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1"]\n\n1. Qb5+'),

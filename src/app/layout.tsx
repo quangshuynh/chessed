@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 
 import { BrandLink } from "@/components/brand-link";
+import { SiteNav } from "@/components/shell/site-nav";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Chessed",
+  title: { default: "Chessed", template: "%s | Chessed" },
   description:
-    "Review recent public Chess.com games or pasted PGN with an interactive chess review interface.",
+    "Review your chess games with Stockfish in your browser, then practice the moves you missed.",
   icons: { icon: "/icon.png" },
 };
 
@@ -20,10 +21,16 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <div className="site-shell">
+          <a href="#content" className="button skip-link">
+            Skip to content
+          </a>
           <header className="site-header">
             <BrandLink />
+            <SiteNav />
           </header>
-          <div className="site-content">{children}</div>
+          <div id="content" tabIndex={-1} className="site-content">
+            {children}
+          </div>
           <footer className="site-footer">
             <p>
               This page is powered by{" "}

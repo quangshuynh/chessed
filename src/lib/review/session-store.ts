@@ -10,6 +10,7 @@ export interface ReviewSessionSummary {
   result?: string;
   playerColor?: "white" | "black";
   timeControl?: string;
+  timeClass?: string;
   date?: string;
   url?: string;
 }
@@ -24,28 +25,44 @@ export interface ReviewSessionPayload {
 const STORAGE_KEY = "chessed.review.sessions.v1";
 const MAX_STORED_SESSIONS = 25;
 
-export function saveReviewSession(payload: ReviewSessionPayload): string {
-  if (typeof window === "undefined") {
-    throw new Error("Review sessions are only available in the browser.");
-  }
+/**
+ * Keeps a game for as long as this tab lives, reloads included. Without room
+ * for it, the game is open all the same; it just does not survive a reload.
+ */
+export function saveReviewSession(
+  sessionId: string,
+  payload: ReviewSessionPayload,
+): void {
+  writeReviewSessions({ ...readAllReviewSessions(), [sessionId]: payload });
+}
 
-  const sessionId = crypto.randomUUID();
-  const currentSessions = readAllReviewSessions();
+export function forgetReviewSession(sessionId: string): void {
+  const sessions = readAllReviewSessions();
+  if (!(sessionId in sessions)) return;
+  delete sessions[sessionId];
+  writeReviewSessions(sessions);
+}
 
-  currentSessions[sessionId] = payload;
-
-  const sortedEntries = Object.entries(currentSessions)
+function writeReviewSessions(
+  sessions: Record<string, ReviewSessionPayload>,
+): void {
+  const sortedEntries = Object.entries(sessions)
     .sort(([, left], [, right]) =>
       right.createdAt.localeCompare(left.createdAt),
     )
     .slice(0, MAX_STORED_SESSIONS);
+  try {
+    window.sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(sortedEntries)),
+    );
+  } catch {
+    // Full or switched off.
+  }
+}
 
-  window.sessionStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(Object.fromEntries(sortedEntries)),
-  );
-
-  return sessionId;
+export function clearReviewSessions(): void {
+  window.sessionStorage.removeItem(STORAGE_KEY);
 }
 
 export function readReviewSession(

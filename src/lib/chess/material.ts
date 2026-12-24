@@ -69,16 +69,22 @@ export function projectMaterial(
       return null;
     }
     if (!move) return null;
+    // Counting rebuilds the position, and only a capture or a promotion changes
+    // material. The first move always counts: chess.js can turn an impossible en
+    // passant square in a custom FEN into a pawn while it moves.
+    if (!firstMove || move.captured || move.promotion) {
+      finalBalance = materialBalance(chess.fen(), color);
+      minimumBalance = Math.min(minimumBalance, finalBalance);
+    }
     if (!firstMove) {
       const capturedPiece =
         (move.captured as MaterialPiece | undefined) ?? null;
       const opponent = color === "w" ? "b" : "w";
-      const afterBalance = materialBalance(chess.fen(), color);
       firstMove = {
         capture: capturedPiece !== null,
         capturedPiece,
         capturedValue: capturedPiece ? MATERIAL_VALUES[capturedPiece] : 0,
-        materialGain: afterBalance - initialBalance,
+        materialGain: finalBalance - initialBalance,
         capturedPieceDefended: capturedPiece
           ? chess.isAttacked(move.to, opponent)
           : false,
@@ -86,8 +92,6 @@ export function projectMaterial(
         promotion: Boolean(move.promotion),
       };
     }
-    finalBalance = materialBalance(chess.fen(), color);
-    minimumBalance = Math.min(minimumBalance, finalBalance);
   }
 
   if (!firstMove) return null;

@@ -1,18 +1,20 @@
+import { REVIEW_SEARCH_PLAN } from "@/lib/analysis/engine-profile";
 import {
   analyzeGamePositions,
   type GameAnalysisProgress,
 } from "@/lib/analysis/game";
 import type { ParsedReviewGame } from "@/lib/chess/types";
-import type { AnalysisLimit, EngineAnalyzer } from "@/lib/review/interfaces";
+import type {
+  AnalysisLimit,
+  EngineAnalyzer,
+  PositionAnalysis,
+  PositionAnalysisRequest,
+} from "@/lib/review/interfaces";
 import {
   buildWholeGameReview,
   type WholeGameReview,
 } from "@/lib/review/game-review";
-import {
-  evaluateSpecialMove,
-  isGreatConfirmationCandidate,
-  SPECIAL_CLASSIFICATION_POLICY,
-} from "@/lib/review/special-classification";
+import { needsGreatConfirmation } from "@/lib/review/special-classification";
 
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return (
@@ -23,6 +25,19 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 
 function errorReason(error: unknown): string {
   return error instanceof Error ? error.name : "analysis-error";
+}
+
+/** A failed engine is replaced for the next search, so ask once more. */
+async function analyzeWithRetry(
+  analyzer: EngineAnalyzer,
+  request: PositionAnalysisRequest,
+): Promise<PositionAnalysis> {
+  try {
+    return await analyzer.analyzePosition(request);
+  } catch (error) {
+    if (isAbort(error, request.signal)) throw error;
+    return analyzer.analyzePosition(request);
+  }
 }
 
 /** Analyze and review a complete parsed game. Analyzer ownership stays with the caller. */
@@ -75,7 +90,7 @@ export async function reviewGame(input: {
     position.analysis = await input.analyzer.analyzePosition({
       fen: move.fenBefore,
       limit: input.limit,
-      candidateCount: 3,
+      candidateCount: REVIEW_SEARCH_PLAN.enrichment.candidates,
       signal: input.signal,
     });
     completed += 1;
@@ -83,8 +98,8 @@ export async function reviewGame(input: {
   }
   input.signal?.throwIfAborted();
   const enriched = buildWholeGameReview({ game: input.game, positions });
-  const confirmations = enriched.moves.filter((move) => {
-    const audit = evaluateSpecialMove({
+  const confirmations = enriched.moves.filter((move) =>
+    needsGreatConfirmation({
       fenBefore: move.fenBefore,
       playedMoveUci: move.uci,
       player: move.player,
@@ -92,9 +107,8 @@ export async function reviewGame(input: {
       analysisBefore: move.analysisBefore,
       analysisAfter: move.analysisAfter,
       terminalResult: move.terminalOutcome?.result ?? null,
-    });
-    return isGreatConfirmationCandidate(audit);
-  });
+    }),
+  );
   total += confirmations.length;
   if (confirmations.length > 0) report("confirmation");
   for (const move of confirmations) {
@@ -103,13 +117,13 @@ export async function reviewGame(input: {
     const original = position.analysis;
     const requested = {
       kind: "depth" as const,
-      value: SPECIAL_CLASSIFICATION_POLICY.greatConfirmationDepth,
+      value: REVIEW_SEARCH_PLAN.confirmation.depth,
     };
     try {
-      const confirmed = await input.analyzer.analyzePosition({
+      const confirmed = await analyzeWithRetry(input.analyzer, {
         fen: move.fenBefore,
         limit: requested,
-        candidateCount: 3,
+        candidateCount: REVIEW_SEARCH_PLAN.confirmation.candidates,
         signal: input.signal,
       });
       position.analysis = {
@@ -142,5 +156,7 @@ export async function reviewGame(input: {
     report("confirmation");
   }
   input.signal?.throwIfAborted();
+  // Nothing was confirmed, so this review still matches the evidence.
+  if (confirmations.length === 0) return enriched;
   return buildWholeGameReview({ game: input.game, positions });
 }

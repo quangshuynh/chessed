@@ -1,0 +1,8 @@
+# Store and check out text as LF on every platform, so `npm run format` and
+# content checksums agree between Windows, macOS, Linux, and CI.
+* text=auto eol=lf
+
+*.ico binary
+*.png binary
+*.wasm binary
+*.wav binary

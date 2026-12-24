@@ -25,6 +25,7 @@ function key(
     altKey: false,
     ctrlKey: false,
     metaKey: false,
+    shiftKey: false,
     defaultPrevented: false,
     target,
     ...modifiers,
@@ -38,7 +39,13 @@ describe("review keyboard navigation", () => {
     for (const other of ["ArrowUp", "ArrowDown", "Home", "End", "a", " "]) {
       expect(reviewNavigationStep(key(other))).toBeNull();
     }
-    for (const modifier of ["altKey", "ctrlKey", "metaKey"] as const) {
+    // Shift with an arrow key extends a text selection.
+    for (const modifier of [
+      "altKey",
+      "ctrlKey",
+      "metaKey",
+      "shiftKey",
+    ] as const) {
       expect(
         reviewNavigationStep(
           key("ArrowRight", document.body, { [modifier]: true }),

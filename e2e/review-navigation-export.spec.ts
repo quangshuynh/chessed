@@ -1,7 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { parsePgnToReviewGame } from "../src/lib/chess/pgn";
-import { openReview, SHORT_PGN, stockfishWorkerCount } from "./helpers";
+import {
+  expectNoEngine,
+  openReview,
+  SHORT_PGN,
+  stockfishWorkerCount,
+} from "./helpers";
 
 const positions = parsePgnToReviewGame(SHORT_PGN).positions;
 
@@ -132,7 +137,7 @@ test("exports a byte-identical Markdown report offline without new engine work",
     page.getByRole("button", { name: "Export report (Markdown)" }),
   ).toHaveCount(0);
   await analyze(page);
-  const workers = await stockfishWorkerCount(page);
+  await expectNoEngine(page);
 
   await context.setOffline(true);
   const requests: string[] = [];
@@ -171,7 +176,7 @@ test("exports a byte-identical Markdown report offline without new engine work",
     page.getByRole("button", { name: "Analyze Again" }),
   ).toBeVisible();
   await expect(page.locator("progress")).toHaveCount(0);
-  expect(await stockfishWorkerCount(page)).toBe(workers);
+  expect(await stockfishWorkerCount(page)).toBe(0);
   expect(requests.filter((url) => !url.startsWith("blob:"))).toEqual([]);
 });
 

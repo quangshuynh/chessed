@@ -96,6 +96,15 @@ export interface SpecialPolicyEvidence {
   greatConfirmation: "not-required" | "confirmed" | "unavailable";
 }
 
+function isNearGreatBoundary(separation: number): boolean {
+  return (
+    separation >=
+      SPECIAL_CLASSIFICATION_POLICY.greatConfirmationMinimumSeparation &&
+    separation <=
+      SPECIAL_CLASSIFICATION_POLICY.greatConfirmationMaximumSeparation
+  );
+}
+
 export function isGreatConfirmationCandidate(
   audit: SpecialClassificationAudit,
 ): boolean {
@@ -103,10 +112,7 @@ export function isGreatConfirmationCandidate(
   return (
     separation !== undefined &&
     audit.evidence?.routineMaterialCapture === false &&
-    separation >=
-      SPECIAL_CLASSIFICATION_POLICY.greatConfirmationMinimumSeparation &&
-    separation <=
-      SPECIAL_CLASSIFICATION_POLICY.greatConfirmationMaximumSeparation &&
+    isNearGreatBoundary(separation) &&
     (audit.result?.classification === "great" ||
       audit.reasons.includes("great-separation-insufficient") ||
       audit.reasons.includes("great-confirmation-required"))
@@ -145,7 +151,7 @@ function candidateSeparation(
   best: EngineCandidate,
   alternative: EngineCandidate,
   player: PlayerColor,
-): number | null {
+): number {
   const bestExpectation = expectation(best.evaluation, player);
   const alternativeExpectation = expectation(alternative.evaluation, player);
   if (bestExpectation !== null && alternativeExpectation !== null) {
@@ -222,7 +228,7 @@ export function evaluateSpecialMove(input: {
     best.principalVariationUci,
     color,
   );
-  if (!bestLineMaterial || separation === null) {
+  if (!bestLineMaterial) {
     return { result: null, reasons: ["illegal-best-line"], evidence: null };
   }
   const commonEvidence = {
@@ -462,8 +468,78 @@ export function evaluateSpecialMove(input: {
   return { result: null, reasons: [...reasons], evidence: policyEvidence };
 }
 
+type SpecialMoveInput = Parameters<typeof evaluateSpecialMove>[0];
+
+/** Whether the evaluations alone show that no rule can label the move. */
+function isRuledOutByEvaluations(input: SpecialMoveInput): boolean {
+  const { analysisBefore, ordinary, player } = input;
+  // The audit answers these at once, before it looks at the position.
+  if (!analysisBefore || ordinary.status !== "classified") return false;
+  const candidates = rankedCandidates(analysisBefore);
+  if (!candidates) return true;
+  const [best, second] = candidates;
+  const hasUnusableScore = [analysisBefore, best, second].some(
+    ({ evaluation }) =>
+      evaluation.kind === "centipawns" && !Number.isFinite(evaluation.value),
+  );
+  if (hasUnusableScore) return false;
+  if (input.playedMoveUci === best.moveUci) {
+    // Great asks for a wider separation than Brilliant.
+    return (
+      ordinary.classification !== "best" ||
+      input.terminalResult !== null ||
+      candidateSeparation(best, second, player) <
+        SPECIAL_CLASSIFICATION_POLICY.brilliantMinimumOutcomeSeparation
+    );
+  }
+  return (
+    !favorableMate(best.evaluation, player) &&
+    (ordinary.evidence.outcomeDrop ?? 0) <
+      SPECIAL_CLASSIFICATION_POLICY.missMinimumOutcomeDrop
+  );
+}
+
+/**
+ * A custom FEN can describe a position no game reaches, such as one where the
+ * side that is not to move is in check. A line from there may take a king, and
+ * the audit then fails.
+ */
+function isPlayablePosition(fen: string): boolean {
+  const chess = new Chess(fen);
+  const waiting = chess.turn() === "w" ? "b" : "w";
+  const [king] = chess.findPiece({ type: "k", color: waiting });
+  // Placing a piece makes chess.js drop castling and en passant rights that the
+  // board does not support, and the position then reads differently.
+  chess.put({ type: "k", color: waiting }, king);
+  return chess.fen() === fen && !chess.isAttacked(king, chess.turn());
+}
+
+/**
+ * The label of the audit above. Replaying the best line is the slow part, so
+ * the audit is skipped when it could only find no label. Evidence that would
+ * make it fail still reaches it: a shortcut must not hide that.
+ */
 export function classifySpecialMove(
-  input: Parameters<typeof evaluateSpecialMove>[0],
+  input: SpecialMoveInput,
 ): SpecialClassificationResult | null {
-  return evaluateSpecialMove(input).result;
+  return isRuledOutByEvaluations(input) && isPlayablePosition(input.fenBefore)
+    ? null
+    : evaluateSpecialMove(input).result;
+}
+
+/**
+ * Whether a deeper search should decide if the played move is Great. Only a
+ * best move near the boundary can qualify, so no other move is audited.
+ */
+export function needsGreatConfirmation(input: SpecialMoveInput): boolean {
+  const { analysisBefore, ordinary, player } = input;
+  if (!analysisBefore || ordinary.status !== "classified") return false;
+  const candidates = rankedCandidates(analysisBefore);
+  if (!candidates) return false;
+  const [best, second] = candidates;
+  return (
+    input.playedMoveUci === best.moveUci &&
+    isNearGreatBoundary(candidateSeparation(best, second, player)) &&
+    isGreatConfirmationCandidate(evaluateSpecialMove(input))
+  );
 }

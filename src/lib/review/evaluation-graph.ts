@@ -171,6 +171,24 @@ export function buildEvaluationGraph(review: WholeGameReview): EvaluationGraph {
   };
 }
 
+/** Changes whenever stored traces would no longer match a fresh one. */
+export const EVALUATION_TRACE_VERSION = "chessed-trace-v1";
+
+/** The trace's own bound: the graph's, in tenths of a pawn. */
+export const EVALUATION_TRACE_BOUND = EVALUATION_GRAPH_BOUND_PAWNS * 10;
+
+/**
+ * The plotted values alone, one small integer per position in tenths of a
+ * pawn, or null where the graph has a gap. Enough to draw a game in a list
+ * without loading its evidence.
+ */
+export function toEvaluationTrace(graph: EvaluationGraph): (number | null)[] {
+  return graph.points.map(({ displayValue }) =>
+    // Adding 0 turns -0 into 0.
+    displayValue === null ? null : Math.round(displayValue * 10) + 0,
+  );
+}
+
 /** Contiguous runs of plottable points, so gaps are never drawn through. */
 export interface EvaluationGraphSegment {
   points: readonly (EvaluationGraphPoint & { displayValue: number })[];

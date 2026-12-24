@@ -49,9 +49,10 @@ evaluation, centipawn loss, outcome drop, mate transition and distance, terminal
 outcome, played-move material, best-line material, candidate separation, and the
 bounded principal variation. Each entry is a fact the review already retained.
 
-The React layer only renders the result. `explainReviewMoves` runs once per
-completed review, memoized alongside the evaluation graph, so navigation and
-board flips never recompute anything.
+The React layer only renders the result. `explainMove` runs for the selected move
+and is memoized on it. The [game summary](game-summary.md) uses the reason without
+the wording (`explanationReason`), and [practice](mistake-training.md) quotes the
+explanation of the game move after an answer.
 
 ## Evidence sources
 
@@ -150,8 +151,9 @@ the engine still endorses is therefore never described as losing material.
 
 A specific piece is named only when the opponent's first retained reply captures
 a piece whose value equals the whole net swing. Otherwise the swing is stated in
-points. Capture identity, promotion, and en passant come from the legal move and
-are always safe to state.
+points, and as something that happens "in the analyzed line", because that is
+where it was counted. Capture identity, promotion, and en passant come from the
+legal move and are always safe to state.
 
 ### Best and near-best
 
@@ -159,6 +161,10 @@ Exact engine-best agreement is reported plainly. A move that differs from the
 top choice by negligible objective value is called "nearly equivalent", never
 meaningfully inferior. Chessed does not treat exact best-move agreement as
 impressive on its own.
+
+The engine's own top choice can still look bad to the search after it, which sees
+one move further. Such a move keeps its label, and the explanation adds "It was
+still the engine's top choice." instead of naming a better one.
 
 ### Critical positions
 
@@ -252,14 +258,13 @@ vocabulary never appears.
 
 ## UI placement and navigation
 
-The explanation is rendered inside the existing Game Review analysis card, after
-the evaluation and best-move details and before the raw principal variation, as
-a labeled region:
+The explanation is the first thing said about the selected move, directly below
+its classification and before the raw numbers, as a labeled region:
 
 ```text
-classification
-evaluation / best move
+move and classification
 deterministic explanation
+evaluations / centipawn loss / best move
 principal variation
 ```
 
@@ -273,8 +278,10 @@ review move, so evidence, SAN, evaluation semantics, and reason are identical
 before and after a flip, with no recalculation.
 
 Explanations exist only for a completed review. They are absent before analysis,
-while analysis runs, and after cancellation or failure, and a game switch clears
-them with the rest of the review state. No partial explanation is ever retained.
+while analysis runs, and after a first run that was cancelled or failed, and a
+game switch clears them with the rest of the review state. No partial explanation
+is ever retained. When a repeated run does not finish, the saved review returns
+together with its explanations.
 
 Manual PGN works without a Chess.com username, ratings, or profiles: the layer
 depends only on the analyzed chess evidence.

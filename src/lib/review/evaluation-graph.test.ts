@@ -10,6 +10,7 @@ import {
   selectGraphPositionIndex,
   toEvaluationGraphGaps,
   toEvaluationGraphSegments,
+  toEvaluationTrace,
   toGraphDisplayValue,
   toTerminalDisplayValue,
 } from "@/lib/review/evaluation-graph";
@@ -337,6 +338,31 @@ describe("evaluation graph point model", () => {
     expect(graph.points.every((point) => point.displayValue === null)).toBe(
       true,
     );
+  });
+});
+
+describe("evaluation trace", () => {
+  it("keeps one small number per position, in tenths of a pawn", () => {
+    const game = parsePgnToReviewGame("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4");
+    const evaluations = [
+      cp(34),
+      cp(-36),
+      cp(-4),
+      cp(2500),
+      mate(3),
+      mate(-2),
+      cp(-1000),
+      null,
+    ];
+    const review = buildWholeGameReview({
+      game,
+      positions: evaluations.map((evaluation, index) =>
+        evaluation ? analyzed(game, index, evaluation) : null,
+      ),
+    });
+    const trace = toEvaluationTrace(buildEvaluationGraph(review));
+    expect(trace).toEqual([3, -4, 0, 100, 100, -100, -100, null]);
+    expect(Object.is(trace[2], 0)).toBe(true);
   });
 });
 

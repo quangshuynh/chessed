@@ -77,7 +77,7 @@ test("real confirmation, repeated-run, cancellation, mobile-like, and memory soa
   await expect.poll(() => stockfishWorkerCount(page)).toBe(1);
   const cancelStarted = performance.now();
   await page.getByRole("button", { name: "Cancel analysis" }).click();
-  await expect(page.getByText(/No partial review was kept/)).toBeVisible();
+  await expect(page.getByText(/This is still the saved review/)).toBeVisible();
   await expect.poll(() => stockfishWorkerCount(page)).toBe(0);
   const cancellationMs = performance.now() - cancelStarted;
 
