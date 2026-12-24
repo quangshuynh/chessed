@@ -26,9 +26,6 @@ export const ENGINE_BUILD = {
   options: { threads: 1, hashMegabytes: 16 },
 } as const;
 
-/** Name shown to people, without the build suffix. */
-export const ENGINE_DISPLAY_NAME = "Stockfish 18 Lite";
-
 export const REVIEW_SEARCH_PLAN = {
   version: "chessed-search-plan-v1",
   /** Every non-terminal position. */

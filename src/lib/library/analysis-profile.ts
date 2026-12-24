@@ -38,7 +38,7 @@ interface SearchBudget {
   candidates: number;
 }
 
-export const EVIDENCE_SCHEMA_VERSION = 1;
+const EVIDENCE_SCHEMA_VERSION = 1;
 
 export const CURRENT_ANALYSIS_PROFILE: AnalysisProfile = {
   evidenceSchema: EVIDENCE_SCHEMA_VERSION,

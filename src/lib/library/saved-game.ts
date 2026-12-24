@@ -14,7 +14,7 @@ import type {
 
 import { identifyGame, publishedGameId, safeExternalUrl } from "./identity";
 
-export const GAME_RESULTS = ["1-0", "0-1", "1/2-1/2", "*"] as const;
+const GAME_RESULTS = ["1-0", "0-1", "1/2-1/2", "*"] as const;
 export type GameResult = (typeof GAME_RESULTS)[number];
 
 export function winnerOf(result: GameResult): PlayerColor | null {

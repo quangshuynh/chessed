@@ -10,14 +10,13 @@ import {
 import type { PlayerColor } from "@/lib/review/move-quality";
 import { shownLabel, type ShownLabel } from "@/lib/review/shown-label";
 
-/**
+/*
  * What a finished review says about the game as a whole.
  *
  * Everything here is read off evidence the review already holds. It adds no
  * score, runs no engine, and splits the game into no phases: a moment matters
  * because of what one move cost, not because of when it was played.
  */
-export const GAME_SUMMARY_VERSION = "chessed-summary-v1";
 
 /** More than a handful of moments stops being a summary. */
 export const KEY_MOMENT_LIMIT = 5;
@@ -163,7 +162,7 @@ const THEMES: Partial<Record<ExplanationReason, MistakeTheme>> = {
 };
 
 /** The one thing the evidence supports saying about a flagged move. */
-export function mistakeTheme(move: ReviewMove): MistakeTheme {
+function mistakeTheme(move: ReviewMove): MistakeTheme {
   return THEMES[explanationReason(move)] ?? "gave-ground";
 }
 

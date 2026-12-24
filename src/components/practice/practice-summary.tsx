@@ -36,7 +36,7 @@ const KINDS: Record<ErrorLabel, string> = {
   inaccuracy: "Inaccuracy",
 };
 
-export function describeRemaining(left: number, next: number): string {
+function describeRemaining(left: number, next: number): string {
   if (next < left) return `Practice the next ${next}`;
   return left === 1
     ? "Practice the one that is left"

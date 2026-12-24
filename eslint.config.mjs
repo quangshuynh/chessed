@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "public/stockfish/**",
     "next-env.d.ts",
+    // Other checkouts of this repository.
+    ".claude/**",
   ]),
 ]);
 
